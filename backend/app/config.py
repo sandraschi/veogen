@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     # Server Configuration (Fleet Standard)
     # Phase 2 salvage: moved off 10730/10731 (10730 belongs to moltbot-mcp).
     # Registered pair 11150/11151 + metrics 11152 in WEBAPP_PORTS.md.
-    HOST: str = "0.0.0.0"
+    HOST: str = "127.0.0.1"
     PORT: int = 11150
     FRONTEND_PORT: int = 11151
     DEBUG: bool = False
