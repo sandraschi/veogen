@@ -132,3 +132,7 @@ redis_data/
 
 # Private documentation (internal dev notes, not for public)
 /docs-private/
+
+# editor and agent backup files
+*.bak-*
+*.bak_*
