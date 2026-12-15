@@ -51,7 +51,7 @@ def test_estimate_uses_list_prices():
     e = mp.estimate(4, 8, "lite", "720p", narration=False, music=True)
     assert e["film_seconds"] == 32 and e["veo"] == 1.6 and e["music"] == 0.1 and e["total"] == 1.7
     assert mp.estimate(2, 8, "standard", "1080p", False, False)["veo"] == 6.4
-    assert mp.estimate(3, 6, "lite", "720p", False, True)["music"] == 0.04  # <= 30 s -> clip model
+    assert mp.estimate(3, 6, "lite", "720p", False, True)["music"] == 0.1  # flat price, any length
 
 
 def test_parse_script_accepts_fenced_json_and_rejects_garbage():
@@ -160,7 +160,7 @@ def test_plan_then_produce_end_to_end(tmp_path, monkeypatch):
     assert [c[0] for c in fake.calls["veo"]] == [mp.settings.VEO_LITE_MODEL] * 2
     assert all(c[2] == 4 for c in fake.calls["veo"])
     assert fake.calls["tts"] == [mp.settings.GEMINI_TTS_MODEL]  # scene 2 has no narration
-    assert fake.calls["lyria"] == [mp.settings.LYRIA_CLIP_MODEL]  # 8 s film -> clip model
+    assert fake.calls["lyria"] == [mp.settings.LYRIA_MODEL]  # 8 s film: 45 s score, trimmed
     assert Path(done["video_path"]).is_file() and 7.5 <= _duration(done["video_path"]) <= 8.6
 
 

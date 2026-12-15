@@ -60,7 +60,6 @@ class Settings(BaseSettings):
 
     # Lyria (music)
     LYRIA_MODEL: str = "lyria-4"  # full songs, about 45 s to 5 min
-    LYRIA_CLIP_MODEL: str = "lyria-3-clip-preview"  # clips/loops up to 30 s
 
     # Image generation/editing (Nano Banana 2; Imagen 4 is shut down)
     IMAGEN_MODEL: str = "gemini-3.1-flash-image"

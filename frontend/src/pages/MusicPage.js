@@ -1,7 +1,9 @@
 import { motion } from 'framer-motion';
-import { Download, Music, Pause, Play, Sparkles, Waves } from 'lucide-react';
+import { Download, Music, Sparkles, Waves } from 'lucide-react';
 import React, { useState } from 'react';
 import { toast } from 'sonner';
+
+import { authedPost } from '../services/authedPost';
 
 const LyriaStudio = () => {
   const [prompt, setPrompt] = useState('');
@@ -15,20 +17,11 @@ const LyriaStudio = () => {
     setIsGenerating(true);
 
     try {
-      const response = await fetch('/api/music/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt,
-          genre,
-        }),
-      });
-
-      const data = await response.json();
-      setGeneratedAudio(data.audio_url);
+      const data = await authedPost('/api/v1/music/generate', { prompt, genre, duration: 45 });
+      setGeneratedAudio(data.track.url);
       toast.success('Lyria 4: High-fidelity composition ready');
-    } catch (_error) {
-      toast.error('Music generation failed');
+    } catch (error) {
+      toast.error(`Music generation failed: ${error.message}`);
     } finally {
       setIsGenerating(false);
     }
@@ -119,32 +112,24 @@ const LyriaStudio = () => {
               </div>
 
               <div className="flex flex-col items-center gap-6">
-                <button
-                  type="button"
-                  onClick={() => setIsPlaying(!isPlaying)}
-                  className="w-20 h-20 rounded-full bg-white/10 border border-white/20 flex items-center justify-center hover:bg-white/20 transition-all active:scale-95"
+                {/* biome-ignore lint/a11y/useMediaCaption: generated music has no caption track */}
+                <audio
+                  src={generatedAudio}
+                  controls
+                  className="w-full"
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onEnded={() => setIsPlaying(false)}
+                />
+
+                <a
+                  href={generatedAudio}
+                  download="lyria.mp3"
+                  className="glass-button-secondary flex items-center gap-2"
                 >
-                  {isPlaying ? <Pause className="w-8 h-8" /> : <Play className="w-8 h-8 ml-1" />}
-                </button>
-
-                <div className="w-full space-y-2">
-                  <div className="flex justify-between text-xs text-slate-400">
-                    <span>0:12</span>
-                    <span>0:30</span>
-                  </div>
-                  <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
-                    <motion.div
-                      className="bg-purple-500 h-full w-1/3"
-                      animate={{ width: isPlaying ? '100%' : '33%' }}
-                      transition={{ duration: 30, ease: 'linear' }}
-                    />
-                  </div>
-                </div>
-
-                <button type="button" className="glass-button-secondary flex items-center gap-2">
                   <Download className="w-4 h-4" />
-                  Download WAV
-                </button>
+                  Download MP3
+                </a>
               </div>
             </div>
           ) : (

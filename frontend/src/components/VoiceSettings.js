@@ -128,7 +128,7 @@ const VoiceSettings = () => {
   // Windows-specific audio restart function
   const restartWindowsAudio = () => {
     // This would need backend PowerShell integration
-    fetch('/api/system/restart-audio', { method: 'POST' })
+    fetch('/api/v1/system/restart-audio', { method: 'POST' })
       .then(() => alert('Windows audio service restarted'))
       .catch((err) => console.error('Failed to restart audio:', err));
   };

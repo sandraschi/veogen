@@ -163,7 +163,7 @@ async def movie_production(
     - cancel: needs production_id; stops before the next paid call.
 
     Costs (Google list prices, 2026-10-13): Veo 3.1 Lite $0.05/s (720p), Standard $0.40/s;
-    Lyria $0.04 clip / $0.10 song. Clips are 4, 6 or 8 s with native audio.
+    Lyria $0.10 per score. Clips are 4, 6 or 8 s with native audio.
 
     ## Return Format
     {"success": bool, "production": {...} | None, "productions": [...] | None,
@@ -254,15 +254,23 @@ async def generate_image(prompt: str, style: str = "photorealistic") -> dict:
 
 @mcp.tool(annotations=_MUTATING)
 async def generate_music(prompt: str, genre: str = "ambient") -> dict:
-    """Generate music. Not wired in this build - returns an explicit error.
+    """Generate a music track of at least 45 s with Lyria 4. Needs a paid-tier Gemini API key; $0.10 per call.
 
     ## Return Format
-    {"success": bool, "error": str | None, "error_type": str | None}
+    {"success": bool, "file_path": str | None, "duration": int | None, "model": str | None, "error": str | None}
 
     ## Examples
     generate_music(prompt="a calm forest morning", genre="ambient")
     """
-    return await gemini_service.generate_music(prompt=prompt, style=genre)
+    result = await gemini_service.generate_music(prompt=prompt, style=genre)
+    if result.get("status") != "success":
+        return {"success": False, "error": result.get("message")}
+    return {
+        "success": True,
+        "file_path": result["file_path"],
+        "duration": result["duration"],
+        "model": result["api_used"],
+    }
 
 
 def mcp_http_app():

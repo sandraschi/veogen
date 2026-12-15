@@ -32,7 +32,7 @@ def _provider(tmp_path, monkeypatch, interaction):
     return provider, calls
 
 
-def test_lyria_saves_real_audio_and_picks_clip_model(tmp_path, monkeypatch):
+def test_lyria_saves_real_audio_and_raises_short_requests_to_45s(tmp_path, monkeypatch):
     audio = b"ID3-fake-mp3-bytes"
     interaction = SimpleNamespace(
         output_audio=SimpleNamespace(data=base64.b64encode(audio).decode()), output_text="la la"
@@ -42,8 +42,8 @@ def test_lyria_saves_real_audio_and_picks_clip_model(tmp_path, monkeypatch):
     result = asyncio.run(provider.generate_music("calm piano", duration_seconds=20))
 
     assert result["status"] == "success"
-    assert result["model"] == lyria_service.settings.LYRIA_CLIP_MODEL
-    assert calls[0]["model"] == lyria_service.settings.LYRIA_CLIP_MODEL
+    assert result["model"] == calls[0]["model"] == lyria_service.settings.LYRIA_MODEL
+    assert result["duration"] == 45
     with open(result["file_path"], "rb") as f:
         assert f.read() == audio
     assert result["lyrics"] == "la la"

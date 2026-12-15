@@ -47,7 +47,7 @@ def _login(app, movie):
 def test_estimate_route_is_free_and_priced(client):
     tc, _app, _movie = client
     est = tc.post("/api/v1/movie/productions/estimate", json={**BODY, "scene_count": 4, "narration": False}).json()
-    assert est["total"] == 1.68 and est["film_seconds"] == 32
+    assert est["total"] == 1.7 and est["film_seconds"] == 32
     with_voice = tc.post("/api/v1/movie/productions/estimate", json={**BODY, "scene_count": 4}).json()
     assert 0 < with_voice["narration"] < 0.05
 

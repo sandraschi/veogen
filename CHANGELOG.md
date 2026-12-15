@@ -3,9 +3,19 @@
 ## [Unreleased] - 2026-12-15
 
 ### Changed
-- Full-length music uses `lyria-4` instead of `lyria-3.5`; clips up to 30 s stay on `lyria-3-clip-preview`.
+- Music uses `lyria-4` instead of `lyria-3.5` and `lyria-3-clip-preview`. `LYRIA_CLIP_MODEL` is gone.
   Clients pin `v1beta` and a 300 s timeout, which Lyria 4 needs. Songs are at least 45 s.
-- Movie cost estimate: full songs now cost $0.10 (was $0.08).
+- Movie cost estimate: the score costs $0.10 at any length.
+
+### Fixed
+- `/api/v1/music/generate` and the MCP `generate_music` tool call Lyria directly. They relied on a Gemini CLI tool
+  and a media server on port 3000 that this repo does not run.
+- Music, Video, Images and Chat pages called addresses that do not exist (`/api/music/generate` and similar), sent no
+  login token and read the wrong response fields. The Images page also crashed on a missing icon import.
+- The Music page plays and downloads the generated track; the player used to be decoration.
+
+### Removed
+- `app/services/music/lyria_service.py`: unused, and it returned invented audio URLs.
 
 ## [3.2.0] - 2026-10-13
 

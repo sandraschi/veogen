@@ -3,6 +3,8 @@ import { CaseSensitive, Download, Image, Search, Sparkles } from 'lucide-react';
 import React, { useState } from 'react';
 import { toast } from 'sonner';
 
+import { authedPost } from '../services/authedPost';
+
 const ImageStudio = () => {
   const [prompt, setPrompt] = useState('');
   const [textInImage, setTextInImage] = useState('');
@@ -16,22 +18,15 @@ const ImageStudio = () => {
 
     try {
       // Calling Nano Banana 2 API
-      const response = await fetch('/api/image/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt,
-          text: textInImage,
-          aspect_ratio: aspectRatio,
-          search_grounding: true,
-        }),
+      const text = textInImage.trim();
+      const data = await authedPost('/api/v1/image/generate', {
+        prompt: text ? `${prompt}\n\nRender this exact text in the image: "${text}"` : prompt,
+        aspect_ratio: aspectRatio,
       });
-
-      const data = await response.json();
-      setResultImage(data.image_url);
-      toast.success('Nano Banana 2: Image generated with 4K clarity');
-    } catch (_error) {
-      toast.error('Image generation failed');
+      setResultImage(data.images[0].url);
+      toast.success('Nano Banana 2: Image ready');
+    } catch (error) {
+      toast.error(`Image generation failed: ${error.message}`);
     } finally {
       setIsGenerating(false);
     }
@@ -80,7 +75,7 @@ const ImageStudio = () => {
 
             <div className="space-y-2">
               <label className="text-sm font-medium text-slate-300 flex items-center gap-2">
-                <Type className="w-4 h-4 text-pink-400" />
+                <CaseSensitive className="w-4 h-4 text-pink-400" />
                 Text Rendering (Precise)
               </label>
               <input

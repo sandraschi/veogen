@@ -3,6 +3,8 @@ import { Clock, History, Maximize, Play, Sparkles, Video } from 'lucide-react';
 import React, { useState } from 'react';
 import { toast } from 'sonner';
 
+import { authedPost } from '../services/authedPost';
+
 const VeoStudio = () => {
   const [prompt, setPrompt] = useState('');
   const [duration, setDuration] = useState(5);
@@ -16,22 +18,15 @@ const VeoStudio = () => {
 
     try {
       // Calling Veo 3.1 API via Fleet Backend
-      const response = await fetch('/api/video/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt,
-          duration,
-          aspect_ratio: aspectRatio,
-          model_version: '3.1',
-        }),
+      const data = await authedPost('/api/v1/video/generate', {
+        prompt,
+        duration,
+        aspect_ratio: aspectRatio,
       });
-
-      const data = await response.json();
-      setGeneratedVideo(data.video_url);
-      toast.success('Veo 3.1: Video generation initiated');
-    } catch (_error) {
-      toast.error('Video generation failed');
+      setGeneratedVideo(data.video.url);
+      toast.success('Veo 3.1: Video ready');
+    } catch (error) {
+      toast.error(`Video generation failed: ${error.message}`);
     } finally {
       setIsGenerating(false);
     }

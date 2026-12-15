@@ -1022,64 +1022,35 @@ How can I help you today? Please let me know what you're working on!
     async def generate_music(
         self,
         prompt: str,
-        duration: int = 30,
+        duration: int = 45,
         style: Optional[str] = None,
         db_session=None,
         user_id=None,
     ) -> Dict[str, Any]:
-        """Generate music using Lyria via Gemini CLI with MCP tools"""
+        """Generate music with Lyria (LyriaProvider). Returns the real audio bytes or an error."""
+        from app.services import llm_providers
+        from app.services.lyria_service import LyriaProvider
+
         try:
-            logger.info(f"Generating music with prompt: {prompt}")
+            provider = LyriaProvider(api_key=llm_providers.get_key("google") or None)
+        except ValueError as e:
+            return {"status": "error", "message": str(e)}
 
-            # Re-initialize with user settings if provided
-            if db_session and user_id and not self.initialized:
-                self._initialize_apis(db_session, user_id)
+        result = await provider.generate_music(prompt=prompt, duration_seconds=duration, genre=style)
+        if result.get("status") != "success":
+            return {"status": "error", "message": result.get("error") or "Music generation failed"}
 
-            # Try Gemini CLI with MCP first, then fallback to direct MCP server
-            try:
-                params = {"prompt": prompt, "duration": duration, "style": style}
-
-                result = await self._call_gemini_cli_with_mcp(
-                    f"Generate music: {prompt}", "googleMediaV3.generate_music", params
-                )
-
-                api_used = "gemini_cli_mcp"
-
-            except Exception as e:
-                logger.warning(f"Gemini CLI with MCP failed, trying direct MCP server: {e}")
-                try:
-                    result = await self._call_mcp_media_server(
-                        "generate/music",
-                        {"prompt": prompt, "duration": duration, "style": style},
-                    )
-                    api_used = "mcp_direct"
-
-                except Exception as e2:
-                    logger.warning(f"Direct MCP server failed: {e2}")
-                    raise
-
-            # Ensure we have music data
-            if "music_data" not in result and "musicUrl" in result:
-                # Download music from URL
-                music_url = result["musicUrl"]
-                async with httpx.AsyncClient() as client:
-                    music_response = await client.get(music_url)
-                    music_response.raise_for_status()
-                    result["music_data"] = music_response.content
-
-            return {
-                "status": "success",
-                "message": f"Music generated: {prompt}",
-                "music_data": result.get("music_data", b""),
-                "music_size": len(result.get("music_data", b"")),
-                "duration": duration,
-                "style": style,
-                "api_used": api_used,
-            }
-
-        except Exception as e:
-            logger.error(f"Error in generate_music: {e}")
-            raise
+        music_data = Path(result["file_path"]).read_bytes()
+        return {
+            "status": "success",
+            "message": f"Music generated: {prompt}",
+            "music_data": music_data,
+            "music_size": len(music_data),
+            "file_path": result["file_path"],
+            "duration": result["duration"],
+            "style": style,
+            "api_used": result["model"],
+        }
 
 
 # Global service instance

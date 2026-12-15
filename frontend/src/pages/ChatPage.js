@@ -9,6 +9,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import React, { useState, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 
+import { authedPost } from '../services/authedPost';
+
 const ChatPage = () => {
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
@@ -42,18 +44,15 @@ const ChatPage = () => {
 
     try {
       // Modern 2026 Fleet API endpoint
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: inputMessage }),
-      });
-
-      const data = await response.json();
+      const history = [...messages, userMsg]
+        .filter((m) => m.content && (m.type === 'user' || m.type === 'assistant'))
+        .map((m) => ({ role: m.type, content: m.content }));
+      const data = await authedPost('/api/llm/chat', { messages: history });
 
       const aiMsg = {
         id: Date.now() + 1,
         type: 'assistant',
-        content: data.message,
+        content: data.content,
         timestamp: new Date(),
       };
 
@@ -63,8 +62,8 @@ const ChatPage = () => {
       if (data.audio_url) {
         handlePlayTTS(data.audio_url);
       }
-    } catch (_error) {
-      toast.error('Failed to get response from Gemini 3.1');
+    } catch (error) {
+      toast.error(`Chat failed: ${error.message}`);
     } finally {
       setIsTyping(false);
     }

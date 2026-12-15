@@ -20,8 +20,8 @@ class LyriaProvider:
     """
     Lyria music generation via the Gemini Interactions API.
 
-    settings.LYRIA_MODEL (lyria-4) makes songs of about 45 s to 5 min at 48 kHz;
-    settings.LYRIA_CLIP_MODEL (lyria-3-clip-preview) always makes 30 s clips. Output is MP3.
+    settings.LYRIA_MODEL (lyria-4) makes songs of about 45 s to 5 min at 48 kHz, as MP3.
+    Shorter requests become 45 s.
     Lyria 4 is only served on v1beta and full songs need a long client timeout.
     See https://aistudio.google.com/docs/music-generation
     """
@@ -36,18 +36,16 @@ class LyriaProvider:
             http_options=types.HttpOptions(api_version="v1beta", timeout=300_000),
         )
         self.model_id = settings.LYRIA_MODEL
-        self.clip_model_id = settings.LYRIA_CLIP_MODEL
 
     async def generate_music(
-        self, prompt: str, duration_seconds: int = 30, genre: Optional[str] = None, mood: Optional[str] = None
+        self, prompt: str, duration_seconds: int = LYRIA4_MIN_SECONDS, genre: Optional[str] = None, mood: Optional[str] = None
     ) -> Dict[str, Any]:
         """Generate a track and save it under OUTPUT_DIR/music. Returns the real file, never a sample."""
-        model = self.clip_model_id if duration_seconds <= 30 else self.model_id
+        model = self.model_id
         text = f"{prompt}\nGenre: {genre or 'any'}. Mood: {mood or 'any'}."
         if model == "lyria-4":
             duration_seconds = max(duration_seconds, LYRIA4_MIN_SECONDS)
-        if model == self.model_id:
-            text += f" Length: about {duration_seconds} seconds."
+        text += f" Length: about {duration_seconds} seconds."
         try:
             logger.info("Generating music with %s: %s...", model, prompt[:50])
             interaction = await asyncio.to_thread(self.client.interactions.create, model=model, input=text)
@@ -70,7 +68,7 @@ class LyriaProvider:
                 "job_id": job_id,
                 "file_path": str(out_path),
                 "lyrics": getattr(interaction, "output_text", None),
-                "duration": 30 if model == self.clip_model_id else duration_seconds,
+                "duration": duration_seconds,
                 "model": model,
             }
         except Exception as e:

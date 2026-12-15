@@ -1,5 +1,5 @@
 """
-Music Generation API Endpoints backed by Gemini CLI Lyria calls.
+Music Generation API Endpoints backed by Lyria.
 """
 
 import base64
@@ -28,7 +28,7 @@ router = APIRouter()
 
 class MusicGenerationRequest(BaseModel):
     prompt: str = Field(..., description="Describe the music to generate")
-    duration: int = Field(30, ge=5, le=180, description="Length of track in seconds")
+    duration: int = Field(45, ge=5, le=300, description="Length in seconds; Lyria 4 makes at least 45")
     genre: str = Field("electronic", description="High-level genre label")
     mood: Optional[str] = Field(None, description="Desired mood (e.g. uplifting, calm)")
     tempo: Optional[int] = Field(None, ge=40, le=200, description="Target tempo in BPM")
@@ -76,7 +76,7 @@ class MusicStatusResponse(BaseModel):
 
 @router.post("/generate", response_model=MusicGenerateResponse)
 async def generate_music(request: MusicGenerationRequest, current_user: User = Depends(get_current_user)):
-    """Generate music using Gemini CLI Lyria support."""
+    """Generate music with Lyria."""
     prompt_parts = [request.prompt]
 
     if request.genre:
@@ -126,7 +126,7 @@ async def generate_music(request: MusicGenerationRequest, current_user: User = D
         "prompt": request.prompt,
         "genre": request.genre,
         "mood": request.mood,
-        "duration": str(request.duration),
+        "duration": str(result.get("duration", request.duration)),
         "tempo": str(request.tempo) if request.tempo else None,
         "instruments": request.instruments,
         "api_used": result.get("api_used"),

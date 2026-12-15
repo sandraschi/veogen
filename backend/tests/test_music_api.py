@@ -79,3 +79,24 @@ def test_generate_music_handles_service_errors(client, monkeypatch):
     detail = response.json()["detail"]
     assert "music model offline" in detail
 
+
+def test_service_calls_lyria_and_returns_real_bytes(tmp_path, monkeypatch):
+    import asyncio
+
+    lyria = import_module("app.services.lyria_service")
+    providers = import_module("app.services.llm_providers")
+    track = tmp_path / "t.mp3"
+    track.write_bytes(b"ID3-real")
+
+    class FakeProvider:
+        def __init__(self, api_key=None):
+            assert api_key == "test-key"
+
+        async def generate_music(self, prompt, duration_seconds, genre=None):
+            return {"status": "success", "file_path": str(track), "duration": 45, "model": "lyria-4"}
+
+    monkeypatch.setattr(providers, "get_key", lambda _provider: "test-key")
+    monkeypatch.setattr(lyria, "LyriaProvider", FakeProvider)
+    result = asyncio.run(import_module("app.services.gemini_cli").GeminiCLIService.generate_music(None, "x"))
+    assert result["music_data"] == b"ID3-real"
+    assert result["api_used"] == "lyria-4"

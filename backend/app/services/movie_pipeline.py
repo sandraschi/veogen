@@ -43,7 +43,7 @@ VEO_USD_PER_SECOND = {
     "standard": {"720p": 0.40, "1080p": 0.40},
     "lite": {"720p": 0.05, "1080p": 0.08},
 }
-LYRIA_USD = {"full": 0.10, "clip": 0.04}
+LYRIA_USD = 0.10  # per request, any length
 TTS_USD_PER_M_AUDIO_TOKENS = 9.00  # gemini-3.8-flash-tts output, through 2026-12-31
 AUDIO_TOKENS_PER_SECOND = 32  # Gemini audio tokenization rate; TTS estimate is approximate
 
@@ -144,7 +144,7 @@ def estimate(
 ) -> Dict[str, Any]:
     seconds = scene_count * clip_seconds
     veo = seconds * VEO_USD_PER_SECOND[tier][resolution]
-    music_usd = (LYRIA_USD["clip"] if seconds <= 30 else LYRIA_USD["full"]) if music else 0.0
+    music_usd = LYRIA_USD if music else 0.0
     tts = seconds * AUDIO_TOKENS_PER_SECOND * TTS_USD_PER_M_AUDIO_TOKENS / 1_000_000 if narration else 0.0
     return {
         "currency": "USD",
@@ -425,7 +425,7 @@ async def _tts(client, prod: Dict[str, Any], text: str, dest: Path) -> None:
 
 async def _lyria(client, prod: Dict[str, Any], dest: Path) -> None:
     seconds = prod["scene_count"] * prod["clip_seconds"]
-    model = settings.LYRIA_CLIP_MODEL if seconds <= 30 else settings.LYRIA_MODEL
+    model = settings.LYRIA_MODEL
     prompt = prod.get("music_prompt") or f"Instrumental film score for: {prod['concept']}"
     target = max(seconds, 45) if model == "lyria-4" else seconds  # stitch() trims the bed to the film
     prompt = f"{prompt}. Instrumental, no vocals, about {target} seconds, {prod['style']} mood."
