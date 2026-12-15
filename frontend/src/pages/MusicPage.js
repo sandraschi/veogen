@@ -26,7 +26,7 @@ const LyriaStudio = () => {
 
       const data = await response.json();
       setGeneratedAudio(data.audio_url);
-      toast.success('Lyria 3: High-fidelity composition ready');
+      toast.success('Lyria 4: High-fidelity composition ready');
     } catch (_error) {
       toast.error('Music generation failed');
     } finally {
@@ -38,7 +38,7 @@ const LyriaStudio = () => {
     <div className="max-w-6xl mx-auto space-y-8">
       {/* Header */}
       <div>
-        <h1 className="text-4xl font-bold premium-gradient">Lyria 3 Studio</h1>
+        <h1 className="text-4xl font-bold premium-gradient">Lyria 4 Studio</h1>
         <p className="text-slate-400 mt-2">SOTA Composition • High-Fidelity Audio • Genre Mastery</p>
       </div>
 
@@ -82,7 +82,7 @@ const LyriaStudio = () => {
               {isGenerating ? (
                 <>
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Composing with Lyria 3...</span>
+                  <span>Composing with Lyria 4...</span>
                 </>
               ) : (
                 <>
@@ -150,7 +150,7 @@ const LyriaStudio = () => {
           ) : (
             <div className="text-center space-y-4 opacity-30">
               <Music className="w-16 h-16 mx-auto" />
-              <p className="text-lg">Lyria 3 Composition Preview</p>
+              <p className="text-lg">Lyria 4 Composition Preview</p>
             </div>
           )}
 

@@ -59,6 +59,22 @@ def test_lyria_long_track_uses_full_model(tmp_path, monkeypatch):
     assert result["duration"] == 120
 
 
+def test_lyria4_client_options_and_minimum_length(tmp_path, monkeypatch):
+    seen = {}
+    real_client = lyria_service.genai.Client
+    monkeypatch.setattr(lyria_service.genai, "Client", lambda **kw: seen.update(kw) or real_client(**kw))
+    interaction = SimpleNamespace(output_audio=SimpleNamespace(data=base64.b64encode(b"x").decode()))
+    provider, calls = _provider(tmp_path, monkeypatch, interaction)
+    provider.model_id = "lyria-4"
+
+    result = asyncio.run(provider.generate_music("short cue", duration_seconds=35))
+
+    assert seen["http_options"].api_version == "v1beta"
+    assert seen["http_options"].timeout == 300_000
+    assert result["duration"] == 45
+    assert "about 45 seconds" in calls[0]["input"]
+
+
 def test_lyria_no_audio_is_an_error_not_a_fake_success(tmp_path, monkeypatch):
     provider, _ = _provider(tmp_path, monkeypatch, SimpleNamespace(output_audio=None))
 

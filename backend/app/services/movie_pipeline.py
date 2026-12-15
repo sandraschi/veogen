@@ -38,12 +38,12 @@ from app.services import llm_providers
 
 logger = logging.getLogger(__name__)
 
-# USD, paid tier, from https://ai.google.dev/gemini-api/docs/pricing (2026-10-13).
+# USD, paid tier, from https://ai.google.dev/gemini-api/docs/pricing (2026-10-13; Lyria 4 2026-12-15).
 VEO_USD_PER_SECOND = {
     "standard": {"720p": 0.40, "1080p": 0.40},
     "lite": {"720p": 0.05, "1080p": 0.08},
 }
-LYRIA_USD = {"full": 0.08, "clip": 0.04}
+LYRIA_USD = {"full": 0.10, "clip": 0.04}
 TTS_USD_PER_M_AUDIO_TOKENS = 9.00  # gemini-3.8-flash-tts output, through 2026-12-31
 AUDIO_TOKENS_PER_SECOND = 32  # Gemini audio tokenization rate; TTS estimate is approximate
 
@@ -61,11 +61,13 @@ _cancelled: set[str] = set()
 
 def _default_client():
     from google import genai
+    from google.genai import types
 
     key = llm_providers.get_key("google")
     if not key:
         raise RuntimeError("No Gemini API key configured (Settings -> Text AI -> Google, or GEMINI_API_KEY)")
-    return genai.Client(api_key=key)
+    # v1beta: lyria-4 is not served on v1. 300 s: full songs are slow.
+    return genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta", timeout=300_000))
 
 
 client_factory: Callable[[], Any] = _default_client
@@ -425,7 +427,8 @@ async def _lyria(client, prod: Dict[str, Any], dest: Path) -> None:
     seconds = prod["scene_count"] * prod["clip_seconds"]
     model = settings.LYRIA_CLIP_MODEL if seconds <= 30 else settings.LYRIA_MODEL
     prompt = prod.get("music_prompt") or f"Instrumental film score for: {prod['concept']}"
-    prompt = f"{prompt}. Instrumental, no vocals, about {seconds} seconds, {prod['style']} mood."
+    target = max(seconds, 45) if model == "lyria-4" else seconds  # stitch() trims the bed to the film
+    prompt = f"{prompt}. Instrumental, no vocals, about {target} seconds, {prod['style']} mood."
     interaction = await asyncio.to_thread(client.interactions.create, model=model, input=prompt)
     audio = getattr(interaction, "output_audio", None)
     if not audio or not getattr(audio, "data", None):

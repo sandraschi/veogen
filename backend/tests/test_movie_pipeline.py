@@ -49,7 +49,7 @@ def tmp_outputs(tmp_path, monkeypatch):
 
 def test_estimate_uses_list_prices():
     e = mp.estimate(4, 8, "lite", "720p", narration=False, music=True)
-    assert e["film_seconds"] == 32 and e["veo"] == 1.6 and e["music"] == 0.08 and e["total"] == 1.68
+    assert e["film_seconds"] == 32 and e["veo"] == 1.6 and e["music"] == 0.1 and e["total"] == 1.7
     assert mp.estimate(2, 8, "standard", "1080p", False, False)["veo"] == 6.4
     assert mp.estimate(3, 6, "lite", "720p", False, True)["music"] == 0.04  # <= 30 s -> clip model
 

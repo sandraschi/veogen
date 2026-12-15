@@ -163,7 +163,7 @@ async def movie_production(
     - cancel: needs production_id; stops before the next paid call.
 
     Costs (Google list prices, 2026-10-13): Veo 3.1 Lite $0.05/s (720p), Standard $0.40/s;
-    Lyria $0.04 clip / $0.08 song. Clips are 4, 6 or 8 s with native audio.
+    Lyria $0.04 clip / $0.10 song. Clips are 4, 6 or 8 s with native audio.
 
     ## Return Format
     {"success": bool, "production": {...} | None, "productions": [...] | None,

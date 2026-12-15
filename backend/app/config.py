@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     Industrial v3.1 SOTA Integration:
     - Gemini 3.1 Pro/Flash/TTS
     - Veo 3.1 (Video)
-    - Lyria 3 (Music)
+    - Lyria 4 (Music)
     - Nano Banana 2 (Imagen 3 / Flash Image)
     """
 
@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "VeoGen Industrial"
     VERSION: str = "3.1.0"
     DESCRIPTION: str = (
-        "SOTA 2026 AI Video & Media Generation Platform.\n\nFeaturing Gemini 3.1, Veo 3.1, Lyria 3, and Nano Banana 2."
+        "SOTA 2026 AI Video & Media Generation Platform.\n\nFeaturing Gemini 3.1, Veo 3.1, Lyria 4, and Nano Banana 2."
     )
 
     # Server Configuration (Fleet Standard)
@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     VEO_MAX_DURATION: int = 60
 
     # Lyria (music)
-    LYRIA_MODEL: str = "lyria-3.5"  # full-length tracks
+    LYRIA_MODEL: str = "lyria-4"  # full songs, about 45 s to 5 min
     LYRIA_CLIP_MODEL: str = "lyria-3-clip-preview"  # clips/loops up to 30 s
 
     # Image generation/editing (Nano Banana 2; Imagen 4 is shut down)

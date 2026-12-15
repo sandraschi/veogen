@@ -7,19 +7,23 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from google import genai
+from google.genai import types
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+LYRIA4_MIN_SECONDS = 45
 
 
 class LyriaProvider:
     """
     Lyria music generation via the Gemini Interactions API.
 
-    settings.LYRIA_MODEL (lyria-3.5) makes full-length songs; settings.LYRIA_CLIP_MODEL
-    (lyria-3-clip-preview) always makes 30 s clips. Output is MP3, 44.1 kHz stereo.
-    See https://ai.google.dev/gemini-api/docs/music-generation
+    settings.LYRIA_MODEL (lyria-4) makes songs of about 45 s to 5 min at 48 kHz;
+    settings.LYRIA_CLIP_MODEL (lyria-3-clip-preview) always makes 30 s clips. Output is MP3.
+    Lyria 4 is only served on v1beta and full songs need a long client timeout.
+    See https://aistudio.google.com/docs/music-generation
     """
 
     def __init__(self, api_key: str = None):
@@ -27,7 +31,10 @@ class LyriaProvider:
         if not self.api_key:
             raise ValueError("GOOGLE_API_KEY (or GEMINI_API_KEY) must be provided for Lyria.")
 
-        self.client = genai.Client(api_key=self.api_key)
+        self.client = genai.Client(
+            api_key=self.api_key,
+            http_options=types.HttpOptions(api_version="v1beta", timeout=300_000),
+        )
         self.model_id = settings.LYRIA_MODEL
         self.clip_model_id = settings.LYRIA_CLIP_MODEL
 
@@ -37,6 +44,8 @@ class LyriaProvider:
         """Generate a track and save it under OUTPUT_DIR/music. Returns the real file, never a sample."""
         model = self.clip_model_id if duration_seconds <= 30 else self.model_id
         text = f"{prompt}\nGenre: {genre or 'any'}. Mood: {mood or 'any'}."
+        if model == "lyria-4":
+            duration_seconds = max(duration_seconds, LYRIA4_MIN_SECONDS)
         if model == self.model_id:
             text += f" Length: about {duration_seconds} seconds."
         try:

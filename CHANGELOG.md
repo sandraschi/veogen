@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased] - 2026-12-15
+
+### Changed
+- Full-length music uses `lyria-4` instead of `lyria-3.5`; clips up to 30 s stay on `lyria-3-clip-preview`.
+  Clients pin `v1beta` and a 300 s timeout, which Lyria 4 needs. Songs are at least 45 s.
+- Movie cost estimate: full songs now cost $0.10 (was $0.08).
+
 ## [3.2.0] - 2026-10-13
 
 ### Models

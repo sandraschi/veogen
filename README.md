@@ -58,7 +58,7 @@ All Google model IDs live in `backend/app/config.py` (verified against
 ai.google.dev on 2026-10-13) and can be overridden in `.env`:
 `gemini-3.8-flash`, `gemini-3.1-pro-preview`, `gemini-3.5-flash-lite`,
 `gemini-3.8-flash-tts`, `veo-3.1-generate-preview`,
-`veo-3.1-lite-generate-preview`, `lyria-3.5`, `lyria-3-clip-preview`,
+`veo-3.1-lite-generate-preview`, `lyria-4`, `lyria-3-clip-preview`,
 `gemini-3.1-flash-image`.
 
 ## What needs your key
