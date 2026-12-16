@@ -117,7 +117,10 @@ FastMCP streamable HTTP surface at /mcp. See README.md for quick start and confi
 - POST   /api/v1/translation/translate  [translation] Translate Text
 - POST   /api/v1/translation/translate-with-context  [translation] Translate With Context
 - POST   /api/v1/video/generate  [video] Generate Video
-- GET    /api/v1/video/list  [video] List User Videos
+- GET    /api/v1/video/jobs  [video] List Jobs
+- DELETE /api/v1/video/jobs/{job_id}  [video] Delete Job
+- GET    /api/v1/video/download/{job_id}  [video] Download Video
+- GET    /api/v1/video/list  [video] List Videos
 - GET    /api/v1/video/status/{video_id}  [video] Get Video Status
 - DELETE /api/v1/video/{video_id}  [video] Delete Video
 - POST   /api/v1/workspace/flow/import  [workspace] Import Workspace Brief
@@ -127,11 +130,12 @@ FastMCP streamable HTTP surface at /mcp. See README.md for quick start and confi
 - veogen_status - server version, provider state
 - list_personas - available chat personas
 - movie_script - generate a movie script via Gemini (title, concept, style, max_clips)
-- generate_video / generate_image / generate_music - honest provider_not_wired stubs until wired
+- movie_production - plan, price and render a film (produce needs confirm_cost)
+- generate_video / generate_image / generate_music - one paid generation each on the Gemini API
 
 ## Config
 Env: GEMINI_API_KEY / GOOGLE_API_KEY (chat + scripts), SECRET_KEY (JWT, >= 32 chars),
-model IDs GEMINI_PRO_MODEL / GEMINI_FLASH_MODEL / VEO_MODEL / LYRIA_MODEL / IMAGEN_MODEL.
+model IDs GEMINI_PRO_MODEL / GEMINI_FLASH_MODEL / VIDEO_MODEL / LYRIA_MODEL / IMAGEN_MODEL.
 Config read from backend/.env, fallback repo-root .env. See backend/.env.example.
 
 ## Repo map
@@ -139,5 +143,6 @@ Config read from backend/.env, fallback repo-root .env. See backend/.env.example
 - backend/app/api/router.py - v1 aggregator
 - backend/app/mcp_server.py - FastMCP tools
 - backend/app/services/gemini_service.py - provider facade
+- backend/app/services/google_media.py - video, image and music calls to the Gemini API
 - frontend/src/App.js - routes; frontend/e2e/smoke.spec.ts - Playwright suite
 - justfile - serve/dev/test/lint/e2e recipes

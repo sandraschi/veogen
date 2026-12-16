@@ -1,20 +1,20 @@
-"""Movie production workflow: LLM script -> Veo clips -> TTS narration -> Lyria score -> ffmpeg.
+"""Movie production workflow: LLM script -> Gemini Omni clips -> TTS narration -> Lyria score -> ffmpeg.
 
 Two phases, so nothing paid happens by accident:
 
 1. plan    - the selected LLM (Settings -> Text AI) writes a structured script
              (title / visual prompt / narration per scene); a priced estimate is attached.
              Costs one text call. Status ends at "planned".
-2. produce - requires confirm_cost=True. Per scene: one Veo 3.1 clip (4/6/8 s, native
+2. produce - requires confirm_cost=True. Per scene: one Gemini Omni clip (3-15 s, native
              audio), optional Gemini TTS narration; one Lyria track for the whole film;
              then a single ffmpeg pass concatenates the clips and mixes narration and
-             music over Veo's own audio.
+             music over the clips' own audio.
 
 State is one JSON file per production under OUTPUT_DIR/movies/<id>/ so status survives
 a restart (a production that was running is marked "interrupted").
 
-API references (checked 2026-10-13): ai.google.dev/gemini-api/docs/veo,
-.../speech-generation, .../music-generation, .../pricing.
+API references: google_media.py for clips; ai.google.dev/gemini-api/docs/speech-generation and
+.../pricing (checked 2026-10-13).
 """
 
 from __future__ import annotations
@@ -27,30 +27,23 @@ import os
 import re
 import shutil
 import subprocess
-import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from app.config import settings
-from app.services import llm_providers
+from app.services import google_media, llm_providers
 
 logger = logging.getLogger(__name__)
 
-# USD, paid tier, from https://ai.google.dev/gemini-api/docs/pricing (2026-10-13; Lyria 4 2026-12-15).
-VEO_USD_PER_SECOND = {
-    "standard": {"720p": 0.40, "1080p": 0.40},
-    "lite": {"720p": 0.05, "1080p": 0.08},
-}
+# USD, paid tier, from https://ai.google.dev/gemini-api/docs/pricing. Clip prices are in google_media.py.
 LYRIA_USD = 0.10  # per request, any length
 TTS_USD_PER_M_AUDIO_TOKENS = 9.00  # gemini-3.8-flash-tts output, through 2026-12-31
 AUDIO_TOKENS_PER_SECOND = 32  # Gemini audio tokenization rate; TTS estimate is approximate
 
 TERMINAL = {"planned", "completed", "failed", "cancelled", "interrupted"}
 RUNNING = {"scripting", "generating_clips", "narrating", "scoring", "stitching"}
-VEO_POLL_SECONDS = 10
-VEO_TIMEOUT_SECONDS = 900
 
 _tasks: Dict[str, asyncio.Task] = {}
 _cancelled: set[str] = set()
@@ -59,18 +52,7 @@ _cancelled: set[str] = set()
 # --- google client (overridable in tests) -----------------------------------
 
 
-def _default_client():
-    from google import genai
-    from google.genai import types
-
-    key = llm_providers.get_key("google")
-    if not key:
-        raise RuntimeError("No Gemini API key configured (Settings -> Text AI -> Google, or GEMINI_API_KEY)")
-    # v1beta: lyria-4 is not served on v1. 300 s: full songs are slow.
-    return genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta", timeout=300_000))
-
-
-client_factory: Callable[[], Any] = _default_client
+client_factory: Callable[[], Any] = google_media._default_client
 
 
 # --- storage ----------------------------------------------------------------
@@ -100,6 +82,11 @@ def load(pid: str) -> Dict[str, Any]:
     if data.get("status") in RUNNING and pid not in _tasks:
         data["status"] = "interrupted"
         data["error"] = data.get("error") or "Server restarted while this production was running."
+    if data.get("status") != "completed" and "video" not in data.get("estimate", {}):
+        # Planned before the switch from Veo to Omni: never ask to confirm an outdated price.
+        data["estimate"] = estimate(
+            data["scene_count"], data["clip_seconds"], data["resolution"], data["narration"], data["music"]
+        )
     return data
 
 
@@ -137,23 +124,22 @@ def _event(prod: Dict[str, Any], step: str, progress: int, message: str) -> None
 def estimate(
     scene_count: int,
     clip_seconds: int,
-    tier: str,
     resolution: str,
     narration: bool,
     music: bool,
 ) -> Dict[str, Any]:
     seconds = scene_count * clip_seconds
-    veo = seconds * VEO_USD_PER_SECOND[tier][resolution]
+    video = seconds * google_media.VIDEO_USD_PER_SECOND[resolution]
     music_usd = LYRIA_USD if music else 0.0
     tts = seconds * AUDIO_TOKENS_PER_SECOND * TTS_USD_PER_M_AUDIO_TOKENS / 1_000_000 if narration else 0.0
     return {
         "currency": "USD",
         "film_seconds": seconds,
-        "veo": round(veo, 2),
+        "video": round(video, 2),
         "music": round(music_usd, 2),
         "narration": round(tts, 3),
-        "total": round(veo + music_usd + tts, 2),
-        "note": "Google paid-tier list prices (2026-10-13); narration is approximate; script text call not included.",
+        "total": round(video + music_usd + tts, 2),
+        "note": "Google paid-tier list prices (2026-12-16); narration is approximate; script text call not included.",
     }
 
 
@@ -162,7 +148,7 @@ def estimate(
 
 def _script_prompt(prod: Dict[str, Any]) -> tuple[str, str]:
     system = (
-        "You are a film director writing shot lists for an AI video model (Veo). "
+        "You are a film director writing shot lists for an AI video model. "
         "Answer with JSON only, no prose and no code fences."
     )
     narration_rule = (
@@ -176,7 +162,7 @@ def _script_prompt(prod: Dict[str, Any]) -> tuple[str, str]:
         "Return this JSON object:\n"
         '{"synopsis": "...", "music_prompt": "one line describing the score", "scenes": [\n'
         '  {"title": "...", "description": "...", "visual_prompt": "...", "narration": "..."}\n]}\n\n'
-        "visual_prompt: a self-contained Veo prompt (subject, action, setting, camera, lighting, style); "
+        "visual_prompt: a self-contained video prompt (subject, action, setting, camera, lighting, style); "
         "repeat recurring characters' appearance in every scene so they stay consistent.\n"
         f"{narration_rule}."
     )
@@ -223,7 +209,6 @@ def create(req: Dict[str, Any]) -> Dict[str, Any]:
         "style": req.get("style", "cinematic"),
         "scene_count": int(req.get("scene_count", 4)),
         "clip_seconds": int(req.get("clip_seconds", 8)),
-        "tier": req.get("tier", "lite"),
         "resolution": req.get("resolution", "720p"),
         "aspect_ratio": req.get("aspect_ratio", "16:9"),
         "narration": bool(req.get("narration", True)),
@@ -239,7 +224,7 @@ def create(req: Dict[str, Any]) -> Dict[str, Any]:
         "events": [],
     }
     prod["estimate"] = estimate(
-        prod["scene_count"], prod["clip_seconds"], prod["tier"], prod["resolution"], prod["narration"], prod["music"]
+        prod["scene_count"], prod["clip_seconds"], prod["resolution"], prod["narration"], prod["music"]
     )
     save(prod)
     return prod
@@ -292,7 +277,6 @@ async def _run(pid: str, produce: bool) -> None:
             prod["estimate"] = estimate(
                 prod["scene_count"],
                 prod["clip_seconds"],
-                prod["tier"],
                 prod["resolution"],
                 prod["narration"],
                 prod["music"],
@@ -331,9 +315,18 @@ async def _produce(prod: Dict[str, Any]) -> None:
         i = scene["index"]
         if scene.get("clip_path") and Path(scene["clip_path"]).is_file():
             continue  # resume after a partial run
-        _event(prod, "clips", 15 + int(55 * i / n), f"Veo clip {i + 1}/{n}: {scene['title']}")
+        _event(prod, "clips", 15 + int(55 * i / n), f"Clip {i + 1}/{n}: {scene['title']}")
         clip = work / f"scene_{i + 1:02d}.mp4"
-        await _veo_clip(client, prod, scene, clip)
+        prompt = f"{prod['style']} style. {scene['visual_prompt']}"
+        await asyncio.to_thread(
+            google_media.render_clip,
+            client,
+            prompt,
+            prod["clip_seconds"],
+            prod["aspect_ratio"],
+            prod["resolution"],
+            clip,
+        )
         scene["clip_path"] = str(clip)
         scene["status"] = "clip_ready"
         save(prod)
@@ -378,35 +371,6 @@ async def _produce(prod: Dict[str, Any]) -> None:
 
 
 # --- google media calls -----------------------------------------------------
-
-
-async def _veo_clip(client, prod: Dict[str, Any], scene: Dict[str, Any], dest: Path) -> None:
-    from google.genai import types
-
-    model = settings.VEO_LITE_MODEL if prod["tier"] == "lite" else settings.VEO_MODEL
-    prompt = f"{prod['style']} style. {scene['visual_prompt']}"
-    config = types.GenerateVideosConfig(
-        aspect_ratio=prod["aspect_ratio"],
-        resolution=prod["resolution"],
-        duration_seconds=prod["clip_seconds"],
-        number_of_videos=1,
-    )
-    op = await asyncio.to_thread(client.models.generate_videos, model=model, prompt=prompt, config=config)
-    deadline = time.monotonic() + VEO_TIMEOUT_SECONDS
-    while not op.done:
-        _check(prod["id"])
-        if time.monotonic() > deadline:
-            raise TimeoutError(f"Veo did not finish scene {scene['index'] + 1} within {VEO_TIMEOUT_SECONDS}s")
-        await asyncio.sleep(VEO_POLL_SECONDS)
-        op = await asyncio.to_thread(client.operations.get, op)
-    if getattr(op, "error", None):
-        raise RuntimeError(f"Veo error on scene {scene['index'] + 1}: {op.error}")
-    videos = getattr(getattr(op, "response", None), "generated_videos", None) or []
-    if not videos:
-        raise RuntimeError(f"Veo returned no video for scene {scene['index'] + 1} (filtered or empty)")
-    await asyncio.to_thread(client.files.download, file=videos[0].video, destination=str(dest))
-    if not dest.is_file() or dest.stat().st_size == 0:
-        raise RuntimeError(f"Veo clip for scene {scene['index'] + 1} downloaded empty")
 
 
 async def _tts(client, prod: Dict[str, Any], text: str, dest: Path) -> None:

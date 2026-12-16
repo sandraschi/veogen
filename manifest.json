@@ -2,7 +2,7 @@
   "id": "veogen-industrial",
   "name": "VeoGen Industrial",
   "version": "3.1.0",
-  "description": "SOTA 2026 Media Generation Hub featuring Veo 3.1, Lyria 4, and Gemini 3.1.",
+  "description": "SOTA 2026 Media Generation Hub featuring Gemini Omni video, Nano Banana 3, Lyria 4, and Gemini 3.1.",
   "author": "Sandra Schi",
   "registry": {
     "backend": {
@@ -29,6 +29,6 @@
   "stack": {
     "frontend": "Vite/React 18.3",
     "backend": "FastAPI/FastMCP 3.2",
-    "models": ["gemini-3.1-pro", "gemini-3.1-flash", "veo-3.1", "lyria-4", "imagen-3"]
+    "models": ["gemini-3.1-pro", "gemini-3.1-flash", "gemini-omni-1.2-flash", "lyria-4", "gemini-nano-banana-3"]
   }
 }

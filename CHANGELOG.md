@@ -1,21 +1,37 @@
 # Changelog
 
-## [Unreleased] - 2026-12-15
+## [Unreleased] - 2026-12-16
+
+### Added
+- `app/services/google_media.py`: video, image and music generation directly on the Gemini API.
+- Video jobs are saved and listed on the Jobs page, with preview, download and delete. Its routes did not exist before.
+- Image editing, several images per request, 1K/2K/4K sizes and OCR now work. Cost hints on the Video and Images pages.
 
 ### Changed
+- Video and Movie Maker use `gemini-omni-1.2-flash`. Google shut the Veo 3.1 preview models down on 2026-10-22, so
+  Movie Maker had stopped working. Clips are 3-15 s in 16:9 or 9:16; the lite/standard tier is gone, 360p is the cheap option.
+  Settings: `VIDEO_MODEL` replaces `VEO_MODEL`, `VEO_LITE_MODEL` and `VEO_MAX_DURATION`.
+- Images use `gemini-nano-banana-3` instead of the deprecated `gemini-3.1-flash-image`.
+- Films planned at Veo prices are repriced before you confirm them.
+- Paid calls (video, image, speech, music) are sent once. By default the Google SDK sends a failed request up to
+  four times, and after a timeout that could bill several generations.
 - Music uses `lyria-4` instead of `lyria-3.5` and `lyria-3-clip-preview`. `LYRIA_CLIP_MODEL` is gone.
-  Clients pin `v1beta` and a 300 s timeout, which Lyria 4 needs. Songs are at least 45 s.
+  Clients pin `v1beta` and a 600 s timeout; Lyria 4 needs a long one. Songs are at least 45 s.
 - Movie cost estimate: the score costs $0.10 at any length.
 
 ### Fixed
-- `/api/v1/music/generate` and the MCP `generate_music` tool call Lyria directly. They relied on a Gemini CLI tool
-  and a media server on port 3000 that this repo does not run.
+- Music, video and image generation relied on a Gemini CLI tool and a media server on port 3000 that this repo does
+  not run. The MCP `generate_*` tools returned `provider_not_wired`; all three work now.
 - Music, Video, Images and Chat pages called addresses that do not exist (`/api/music/generate` and similar), sent no
   login token and read the wrong response fields. The Images page also crashed on a missing icon import.
 - The Music page plays and downloads the generated track; the player used to be decoration.
 
 ### Removed
-- `app/services/music/lyria_service.py`: unused, and it returned invented audio URLs.
+- `app/services/music/lyria_service.py`, `veo_service.py` and `imagen_service.py`: unused, and they returned invented or
+  sample URLs. Also the unused `image_service_layer.py`, whose import was broken.
+
+### Not verified
+- No live call has been made yet: tests run the real google-genai SDK against a local stub server.
 
 ## [3.2.0] - 2026-10-13
 

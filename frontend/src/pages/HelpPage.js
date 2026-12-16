@@ -14,11 +14,10 @@ const HelpPage = () => (
           Settings tabs.
         </li>
         <li>
-          <strong>Video Generation:</strong> How to create videos using Google Veo 3 with text prompts and visual
-          styles.
+          <strong>Video Generation:</strong> How to create videos using Gemini Omni with text prompts and visual styles.
         </li>
         <li>
-          <strong>Image Generation:</strong> How to create images using Google's Nano Banana Pro with various artistic
+          <strong>Image Generation:</strong> How to create images using Google's Nano Banana 3 with various artistic
           styles.
         </li>
         <li>
@@ -54,7 +53,7 @@ const HelpPage = () => (
           <strong>Configuration:</strong> Environment variables and config files.
         </li>
         <li>
-          <strong>AI Models:</strong> Integration with Google Veo 3, Nano Banana Pro, and Lyria services.
+          <strong>AI Models:</strong> Integration with Gemini Omni, Nano Banana 3, and Lyria services.
         </li>
       </ul>
     </div>

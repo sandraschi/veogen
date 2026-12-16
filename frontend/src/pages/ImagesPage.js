@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { CaseSensitive, Download, Image, Search, Sparkles } from 'lucide-react';
+import { CaseSensitive, Download, Image, Sparkles } from 'lucide-react';
 import React, { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -11,20 +11,21 @@ const ImageStudio = () => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [resultImage, setResultImage] = useState(null);
   const [aspectRatio, setAspectRatio] = useState('1:1');
+  const [imageSize, setImageSize] = useState('1K');
 
   const handleGenerate = async () => {
     if (!prompt.trim()) return;
     setIsGenerating(true);
 
     try {
-      // Calling Nano Banana 2 API
       const text = textInImage.trim();
       const data = await authedPost('/api/v1/image/generate', {
         prompt: text ? `${prompt}\n\nRender this exact text in the image: "${text}"` : prompt,
         aspect_ratio: aspectRatio,
+        image_size: imageSize,
       });
       setResultImage(data.images[0].url);
-      toast.success('Nano Banana 2: Image ready');
+      toast.success('Image ready');
     } catch (error) {
       toast.error(`Image generation failed: ${error.message}`);
     } finally {
@@ -37,8 +38,8 @@ const ImageStudio = () => {
       {/* Hero Section */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-bold premium-gradient">Nano Banana 2 Studio</h1>
-          <p className="text-slate-400 mt-2">Gemini 3.1 Flash Image • 4K • Text Rendering • Search Grounded</p>
+          <h1 className="text-4xl font-bold premium-gradient">Nano Banana 3 Studio</h1>
+          <p className="text-slate-400 mt-2">Generate images up to 4K with exact text rendering</p>
         </div>
         <div className="flex bg-white/5 p-1 rounded-xl border border-white/10">
           {['1:1', '16:9', '9:16'].map((ratio) => (
@@ -87,6 +88,15 @@ const ImageStudio = () => {
               />
             </div>
 
+            <label className="block space-y-2 text-sm font-medium text-slate-300">
+              <span>Size</span>
+              <select value={imageSize} onChange={(e) => setImageSize(e.target.value)} className="glass-input w-full">
+                <option value="1K">1K (about $0.03)</option>
+                <option value="2K">2K (about $0.05)</option>
+                <option value="4K">4K (about $0.11)</option>
+              </select>
+            </label>
+
             <div className="pt-4">
               <button
                 type="button"
@@ -113,15 +123,15 @@ const ImageStudio = () => {
           <div className="grid grid-cols-2 gap-4">
             <div className="glass-card p-4 flex items-center gap-3">
               <div className="p-2 bg-blue-500/20 rounded-lg">
-                <Search className="w-5 h-5 text-blue-400" />
+                <CaseSensitive className="w-5 h-5 text-blue-400" />
               </div>
-              <span className="text-xs text-slate-300">Search Grounded</span>
+              <span className="text-xs text-slate-300">Exact Text Rendering</span>
             </div>
             <div className="glass-card p-4 flex items-center gap-3">
               <div className="p-2 bg-green-500/20 rounded-lg">
                 <Sparkles className="w-5 h-5 text-green-400" />
               </div>
-              <span className="text-xs text-slate-300">4K Upscaling</span>
+              <span className="text-xs text-slate-300">1K to 4K Output</span>
             </div>
           </div>
         </div>
@@ -136,9 +146,14 @@ const ImageStudio = () => {
             >
               <img src={resultImage} alt="Generated result" className="w-full h-full object-contain rounded-xl" />
               <div className="absolute top-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button type="button" className="glass-button-secondary !p-2">
+                <a
+                  href={resultImage}
+                  download="veogen-image.png"
+                  className="glass-button-secondary !p-2 block"
+                  aria-label="Download image"
+                >
                   <Download className="w-5 h-5" />
-                </button>
+                </a>
               </div>
             </motion.div>
           ) : (
@@ -152,7 +167,7 @@ const ImageStudio = () => {
             <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm rounded-2xl flex items-center justify-center">
               <div className="text-center">
                 <div className="w-12 h-12 border-4 border-purple-500/20 border-t-purple-500 rounded-full animate-spin mx-auto mb-4" />
-                <p className="premium-gradient font-medium animate-pulse">Nano Banana 2 is imagining...</p>
+                <p className="premium-gradient font-medium animate-pulse">Nano Banana 3 is imagining...</p>
               </div>
             </div>
           )}

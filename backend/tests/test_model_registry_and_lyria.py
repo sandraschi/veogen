@@ -8,7 +8,15 @@ from app.config import Settings
 from app.services import lyria_service
 
 # Shut down per https://ai.google.dev/gemini-api/docs/models (checked 2026-10-13).
-SHUT_DOWN_PREFIXES = ("gemini-1.5", "gemini-2.0-flash", "gemini-3-pro-preview", "imagen-4.0")
+SHUT_DOWN_PREFIXES = (
+    "gemini-1.5",
+    "gemini-2.0-flash",
+    "gemini-3-pro-preview",
+    "imagen-4.0",
+    "veo-3.1",
+    "gemini-omni-1.1",
+    "lyria-realtime",
+)
 
 
 def test_registry_defaults_are_not_shut_down_models():
@@ -60,9 +68,11 @@ def test_lyria_long_track_uses_full_model(tmp_path, monkeypatch):
 
 
 def test_lyria4_client_options_and_minimum_length(tmp_path, monkeypatch):
+    from google import genai
+
     seen = {}
-    real_client = lyria_service.genai.Client
-    monkeypatch.setattr(lyria_service.genai, "Client", lambda **kw: seen.update(kw) or real_client(**kw))
+    real_client = genai.Client
+    monkeypatch.setattr(genai, "Client", lambda **kw: seen.update(kw) or real_client(**kw))
     interaction = SimpleNamespace(output_audio=SimpleNamespace(data=base64.b64encode(b"x").decode()))
     provider, calls = _provider(tmp_path, monkeypatch, interaction)
     provider.model_id = "lyria-4"
@@ -70,7 +80,7 @@ def test_lyria4_client_options_and_minimum_length(tmp_path, monkeypatch):
     result = asyncio.run(provider.generate_music("short cue", duration_seconds=35))
 
     assert seen["http_options"].api_version == "v1beta"
-    assert seen["http_options"].timeout == 300_000
+    assert seen["http_options"].timeout == 600_000
     assert result["duration"] == 45
     assert "about 45 seconds" in calls[0]["input"]
 

@@ -1,4 +1,4 @@
-"""High-level integration with Gemini CLI and Google media toolchain.
+"""Text helpers on the Gemini CLI, with API fallback. Media generation lives in google_media.py.
 
 Environment requirements:
 - GEMINI_API_KEY: Direct Gemini API access token (fallback when CLI unavailable).
@@ -11,14 +11,11 @@ Environment requirements:
 import asyncio
 import json
 import logging
-import tempfile
-from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import google.generativeai as genai
 import httpx
 from google.cloud import aiplatform
-from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.config import settings
 from app.database import get_user_setting
@@ -33,7 +30,7 @@ def _text_models() -> List[str]:
 
 def _media_models() -> List[str]:
     """Media models from the config registry."""
-    return [settings.VEO_MODEL, settings.IMAGEN_MODEL, settings.LYRIA_MODEL]
+    return [settings.VIDEO_MODEL, settings.IMAGEN_MODEL, settings.LYRIA_MODEL]
 
 
 class GeminiCLIService:
@@ -161,24 +158,6 @@ class GeminiCLIService:
             logger.error(f"Error checking Gemini CLI: {e}")
             return False
 
-    async def _call_mcp_media_server(self, endpoint: str, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Call the MCP media server for generation"""
-        try:
-            url = f"{self.mcp_server_url}/{endpoint}"
-            headers = {
-                "Content-Type": "application/json",
-                "X-API-Key": settings.GOOGLE_API_KEY or "",
-            }
-
-            async with httpx.AsyncClient() as client:
-                response = await client.post(url, json=params, headers=headers, timeout=300.0)
-                response.raise_for_status()
-                return response.json()
-
-        except Exception as e:
-            logger.error(f"Error calling MCP media server: {e}")
-            raise
-
     async def _call_gemini_cli_with_mcp(
         self, prompt: str, tool_name: str, params: Dict[str, Any] = None
     ) -> Dict[str, Any]:
@@ -216,285 +195,6 @@ class GeminiCLIService:
         except Exception as e:
             logger.error(f"Error calling Gemini CLI with MCP: {e}")
             raise
-
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=4, max=10))
-    async def generate_video(
-        self,
-        prompt: str,
-        duration: int = 5,
-        aspect_ratio: str = "16:9",
-        style: Optional[str] = None,
-        seed: Optional[int] = None,
-        temperature: float = 0.7,
-        output_format: str = "mp4",
-        db_session=None,
-        user_id=None,
-    ) -> Dict[str, Any]:
-        """
-        Generate video using Veo 3 model via Gemini CLI with MCP tools
-
-        Args:
-            prompt: Text description of the video to generate
-            duration: Duration in seconds (5-60)
-            aspect_ratio: Video aspect ratio (16:9 or 9:16)
-            style: Visual style for the video
-            seed: Random seed for reproducibility
-            temperature: Creativity level (0.0-1.0)
-            output_format: Output format (mp4 or webm)
-            db_session: Database session for user settings
-            user_id: User ID for getting API keys from settings
-
-        Returns:
-            Dictionary containing video data and metadata
-        """
-        try:
-            logger.info(f"Generating Veo 3 video with prompt: {prompt}")
-
-            # Re-initialize with user settings if provided
-            if db_session and user_id and not self.initialized:
-                self._initialize_apis(db_session, user_id)
-
-            # Try Gemini CLI with MCP first, then fallback to direct MCP server, then API
-            try:
-                # Use Gemini CLI with MCP tool
-                params = {
-                    "prompt": prompt,
-                    "duration": duration,
-                    "aspect_ratio": aspect_ratio,
-                    "style": style,
-                    "temperature": temperature,
-                }
-
-                result = await self._call_gemini_cli_with_mcp(
-                    f"Generate a {duration}-second video: {prompt}",
-                    "googleMediaV3.generate_video",
-                    params,
-                )
-
-                api_used = "gemini_cli_mcp"
-
-            except Exception as e:
-                logger.warning(f"Gemini CLI with MCP failed, trying direct MCP server: {e}")
-                try:
-                    # Try direct MCP server call
-                    result = await self._call_mcp_media_server(
-                        "generate/video",
-                        {
-                            "prompt": prompt,
-                            "duration": duration,
-                            "resolution": "1080p",
-                            "style": style,
-                        },
-                    )
-                    api_used = "mcp_direct"
-
-                except Exception as e2:
-                    logger.warning(f"Direct MCP server failed, falling back to API: {e2}")
-                    # Fallback to direct API call
-                    video_data = await self._call_veo_api_real(
-                        prompt,
-                        duration,
-                        aspect_ratio,
-                        style,
-                        seed,
-                        temperature,
-                        db_session,
-                        user_id,
-                    )
-                    result = {"video_data": video_data, "status": "success"}
-                    api_used = "veo_api_direct"
-
-            # Ensure we have video data
-            if "video_data" not in result and "videoUrl" in result:
-                # Download video from URL
-                video_url = result["videoUrl"]
-                async with httpx.AsyncClient() as client:
-                    video_response = await client.get(video_url)
-                    video_response.raise_for_status()
-                    result["video_data"] = video_response.content
-
-            final_result = {
-                "status": "success",
-                "message": f"Video generated with Veo 3: {prompt}",
-                "video_data": result.get("video_data", b""),
-                "video_size": len(result.get("video_data", b"")),
-                "duration": duration,
-                "aspect_ratio": aspect_ratio,
-                "style": style,
-                "temperature": temperature,
-                "api_used": api_used,
-            }
-
-            logger.info(f"Veo 3 video generation completed: {len(final_result['video_data'])} bytes")
-            return final_result
-
-        except Exception as e:
-            logger.error(f"Error in generate_video: {e}")
-            raise
-
-    async def _call_veo_api_real(
-        self,
-        prompt: str,
-        duration: int,
-        aspect_ratio: str,
-        style: Optional[str] = None,
-        seed: Optional[int] = None,
-        temperature: float = 0.7,
-        db_session=None,
-        user_id=None,
-    ) -> bytes:
-        """
-        Call the real Veo 3 API via Google Cloud AI Platform
-
-        Args:
-            prompt: Text description of the video to generate
-            duration: Duration in seconds
-            aspect_ratio: Video aspect ratio
-            style: Visual style for the video
-            seed: Random seed for reproducibility
-            temperature: Creativity level
-            db_session: Database session for user settings
-            user_id: User ID for getting API keys from settings
-
-        Returns:
-            Video data as bytes
-        """
-        try:
-            # Get project ID from user settings or environment
-            project_id = (
-                self._get_api_key_from_user_settings(db_session, user_id, "google_cloud_project") or self.project_id
-            )
-
-            # Prepare the request for Veo
-            veo_request = {
-                "prompt": prompt,
-                "duration_seconds": min(max(5, duration), 60),  # Clamp to 5-60s
-                "aspect_ratio": aspect_ratio if aspect_ratio in ["16:9", "9:16"] else "16:9",
-                "model": settings.VEO_MODEL,
-            }
-
-            if style:
-                veo_request["style"] = style
-            if seed is not None:
-                veo_request["seed"] = seed
-            if temperature is not None:
-                veo_request["temperature"] = max(0.0, min(1.0, temperature))
-
-            # Call Veo API via Google Cloud AI Platform
-            endpoint = aiplatform.Endpoint(
-                endpoint_name=f"projects/{project_id}/locations/{self.location}/endpoints/veo"
-            )
-
-            # Make prediction request
-            response = await asyncio.to_thread(endpoint.predict, instances=[veo_request])
-
-            # Extract video data from response
-            video_data = response.predictions[0]
-
-            # Convert to bytes if needed
-            if isinstance(video_data, str):
-                import base64
-
-                video_data = base64.b64decode(video_data)
-
-            return video_data
-
-        except Exception as e:
-            logger.error(f"Real Veo API call failed: {e}")
-            raise
-
-    async def _call_veo_api_test(self, prompt: str, duration: int, aspect_ratio: str) -> bytes:
-        """
-        Create a test video using FFmpeg for development purposes
-
-        Args:
-            prompt: Text description of the video to generate
-            duration: Duration in seconds
-            aspect_ratio: Video aspect ratio
-
-        Returns:
-            Video data as bytes
-        """
-        try:
-            # In a real implementation, this would make an API call to Veo 3
-            # For now, we'll create a simple test video with a placeholder message
-
-            with tempfile.TemporaryDirectory() as temp_dir:
-                output_path = Path(temp_dir) / "veo3_video.mp4"
-
-                # Create a simple test video with FFmpeg
-                cmd = [
-                    "ffmpeg",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    f"color=c=blue:s=1920x1080:d={duration}",
-                    "-vf",
-                    f"drawtext=text='Veo 3: {prompt}':fontsize=40:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.5:boxborderw=10",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "fast",
-                    "-y",
-                    str(output_path),
-                ]
-
-                # Veo 3 handles audio natively - no need to add audio track
-
-                process = await asyncio.create_subprocess_exec(
-                    *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-                )
-
-                stdout, stderr = await process.communicate()
-
-                if process.returncode != 0:
-                    logger.error(f"FFmpeg error: {stderr.decode()}")
-                    raise Exception(f"Failed to create test video: {stderr.decode()}")
-
-                # Read the generated video
-                if output_path.exists():
-                    return output_path.read_bytes()
-
-                return b""
-
-        except Exception as e:
-            logger.error(f"Error in _call_veo_api_test: {e}")
-            raise
-
-    async def _create_test_video(self, output_path: str, prompt: str, duration: int):
-        """Create a test video using ffmpeg for development purposes"""
-        try:
-            # Create a simple colored video with text overlay
-            cmd = [
-                "ffmpeg",
-                "-f",
-                "lavfi",
-                "-i",
-                f"color=c=blue:s=1920x1080:d={duration}",
-                "-vf",
-                f"drawtext=text='{prompt}':fontsize=60:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "fast",
-                "-y",
-                output_path,
-            ]
-
-            process = await asyncio.create_subprocess_exec(
-                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-            )
-
-            stdout, stderr = await process.communicate()
-
-            if process.returncode != 0:
-                logger.warning(f"FFmpeg test video creation failed: {stderr.decode()}")
-                raise Exception("Test video creation failed")
-
-        except Exception as e:
-            logger.warning(f"Could not create test video with FFmpeg: {e}")
-            # Create an empty file as fallback
-            Path(output_path).write_bytes(b"")
 
     async def check_generation_status(self, job_id: str) -> Dict[str, Any]:
         """Check the status of a video generation job"""
@@ -804,15 +504,15 @@ How can I help you today? Please let me know what you're working on!
             if db_session and user_id and not self.initialized:
                 self._initialize_apis(db_session, user_id)
 
-            model_name = model_name or settings.VEO_MODEL
-            if model_name.startswith("veo-"):
+            model_name = model_name or settings.VIDEO_MODEL
+            if model_name == settings.VIDEO_MODEL:
                 return {
                     "name": model_name,
-                    "description": "Google's Veo 3.1 video generation model",
-                    "capabilities": ["text-generation", "video-generation"],
-                    "max_duration": 60,
-                    "supported_aspect_ratios": ["16:9", "9:16", "1:1"],
-                    "supported_formats": ["mp4", "webm"],
+                    "description": "Google's Gemini Omni Flash video generation model",
+                    "capabilities": ["video-generation"],
+                    "max_duration": 15,
+                    "supported_aspect_ratios": ["16:9", "9:16"],
+                    "supported_formats": ["mp4"],
                 }
             else:
                 # Get info for other models
@@ -845,150 +545,6 @@ How can I help you today? Please let me know what you're working on!
                 "supported_aspect_ratios": ["16:9", "9:16", "1:1"],
             }
 
-    async def generate_image(
-        self,
-        prompt: str,
-        style: Optional[str] = None,
-        resolution: str = "1024x1024",
-        reference_image: Optional[str] = None,
-        mode: str = "generate",
-        db_session=None,
-        user_id=None,
-    ) -> Dict[str, Any]:
-        """Generate, edit, or OCR image using Nano Banana Pro (Gemini 3 Pro Image) via Gemini CLI with MCP tools"""
-        try:
-            logger.info(f"Generating image with prompt: {prompt}, mode: {mode}")
-
-            # Re-initialize with user settings if provided
-            if db_session and user_id and not self.initialized:
-                self._initialize_apis(db_session, user_id)
-
-            # Try Gemini CLI with MCP first, then fallback to direct MCP server
-            try:
-                params = {
-                    "prompt": prompt,
-                    "style": style,
-                    "resolution": resolution,
-                    "mode": mode,
-                }
-
-                # Add reference image if provided (for editing or OCR)
-                if reference_image:
-                    params["reference_image"] = reference_image
-
-                if mode == "ocr":
-                    result = await self._call_gemini_cli_with_mcp(
-                        f"Extract text from image: {prompt}",
-                        "googleMediaV3.ocr_image",
-                        params,
-                    )
-                elif mode == "edit":
-                    result = await self._call_gemini_cli_with_mcp(
-                        f"Edit image: {prompt}", "googleMediaV3.edit_image", params
-                    )
-                else:
-                    result = await self._call_gemini_cli_with_mcp(
-                        f"Generate an image: {prompt}",
-                        "googleMediaV3.generate_image",
-                        params,
-                    )
-
-                api_used = "gemini_cli_mcp"
-
-            except Exception as e:
-                logger.warning(f"Gemini CLI with MCP failed, trying direct MCP server: {e}")
-                try:
-                    mcp_params = {
-                        "prompt": prompt,
-                        "style": style,
-                        "resolution": resolution,
-                    }
-                    if reference_image:
-                        mcp_params["reference_image"] = reference_image
-                    if mode:
-                        mcp_params["mode"] = mode
-
-                    result = await self._call_mcp_media_server("generate/image", mcp_params)
-                    api_used = "mcp_direct"
-
-                except Exception as e2:
-                    logger.warning(f"Direct MCP server failed: {e2}")
-                    # Fallback: use Gemini API directly for OCR/editing with image
-                    if mode in ["ocr", "edit"] and reference_image:
-                        result = await self._call_gemini_api_with_image(prompt, reference_image, mode)
-                        api_used = "gemini_api_direct"
-                    else:
-                        raise
-
-            # Ensure we have image data
-            if "image_data" not in result and "imageUrl" in result:
-                # Download image from URL
-                image_url = result["imageUrl"]
-                async with httpx.AsyncClient() as client:
-                    image_response = await client.get(image_url)
-                    image_response.raise_for_status()
-                    result["image_data"] = image_response.content
-
-            return {
-                "status": "success",
-                "message": f"Image generated: {prompt}",
-                "image_data": result.get("image_data", b""),
-                "image_size": len(result.get("image_data", b"")),
-                "resolution": resolution,
-                "style": style,
-                "api_used": api_used,
-            }
-
-        except Exception as e:
-            logger.error(f"Error in generate_image: {e}")
-            raise
-
-    async def _call_gemini_api_with_image(self, prompt: str, reference_image: str, mode: str) -> Dict[str, Any]:
-        """Use Gemini API directly for OCR or image editing with uploaded image"""
-        try:
-            import base64
-            import io
-
-            from PIL import Image
-
-            # Decode base64 image
-            image_data = base64.b64decode(reference_image)
-            image = Image.open(io.BytesIO(image_data))
-
-            # Gemini Pro is natively multimodal (there is no separate "-vision" model)
-            vision_model = genai.GenerativeModel(settings.GEMINI_PRO_MODEL)
-
-            if mode == "ocr":
-                ocr_prompt = f"Extract all text from this image. {prompt if prompt else 'Return all visible text.'}"
-                response = vision_model.generate_content([ocr_prompt, image])
-
-                return {
-                    "status": "success",
-                    "text": response.text,
-                    "mode": "ocr",
-                    "message": "Text extracted successfully",
-                }
-            elif mode == "edit":
-                edit_prompt = f"Edit this image: {prompt}"
-                # For editing, we'd use Nano Banana Pro's edit capabilities
-                # This is a placeholder - actual implementation depends on API
-                response = vision_model.generate_content([edit_prompt, image])
-
-                # In a real implementation, this would return edited image data
-                # For now, return the response
-                return {
-                    "status": "success",
-                    "message": response.text,
-                    "mode": "edit",
-                    "note": "Image editing via Nano Banana Pro - implementation pending API details",
-                }
-            else:
-                raise ValueError(f"Unsupported mode: {mode}")
-
-        except Exception as e:
-            logger.error(f"Error in _call_gemini_api_with_image: {e}")
-            raise
-
     async def generate_world(self, prompt: str, duration: int = 10, db_session=None, user_id=None) -> Dict[str, Any]:
         """Generate a simulated world using Genie 3 via Gemini CLI with MCP tools"""
         try:
@@ -1018,39 +574,6 @@ How can I help you today? Please let me know what you're working on!
         except Exception as e:
             logger.error(f"Error in generate_world: {e}")
             raise
-
-    async def generate_music(
-        self,
-        prompt: str,
-        duration: int = 45,
-        style: Optional[str] = None,
-        db_session=None,
-        user_id=None,
-    ) -> Dict[str, Any]:
-        """Generate music with Lyria (LyriaProvider). Returns the real audio bytes or an error."""
-        from app.services import llm_providers
-        from app.services.lyria_service import LyriaProvider
-
-        try:
-            provider = LyriaProvider(api_key=llm_providers.get_key("google") or None)
-        except ValueError as e:
-            return {"status": "error", "message": str(e)}
-
-        result = await provider.generate_music(prompt=prompt, duration_seconds=duration, genre=style)
-        if result.get("status") != "success":
-            return {"status": "error", "message": result.get("error") or "Music generation failed"}
-
-        music_data = Path(result["file_path"]).read_bytes()
-        return {
-            "status": "success",
-            "message": f"Music generated: {prompt}",
-            "music_data": music_data,
-            "music_size": len(music_data),
-            "file_path": result["file_path"],
-            "duration": result["duration"],
-            "style": style,
-            "api_used": result["model"],
-        }
 
 
 # Global service instance

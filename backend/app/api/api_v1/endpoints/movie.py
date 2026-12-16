@@ -2,8 +2,7 @@
 
 The frontend Movie Maker used to generate mock scripts client-side. This
 endpoint generates the script server-side through the real Gemini chat
-provider. Video rendering is not wired in this build (media providers
-pending); the script step is fully functional.
+provider. Films are planned and rendered by services/movie_pipeline.py.
 """
 
 import re
@@ -110,7 +109,7 @@ async def generate_script(
     return MovieScriptResponse(status="success", script=text, scenes=scenes)
 
 
-# --- Production workflow: plan (script + estimate) -> produce (Veo, TTS, Lyria, ffmpeg) ---
+# --- Production workflow: plan (script + estimate) -> produce (Omni, TTS, Lyria, ffmpeg) ---
 
 
 class ProductionRequest(BaseModel):
@@ -118,9 +117,8 @@ class ProductionRequest(BaseModel):
     concept: str = Field(..., min_length=20, max_length=2000)
     style: str = Field("cinematic", max_length=60)
     scene_count: int = Field(4, ge=1, le=12)
-    clip_seconds: Literal[4, 6, 8] = 8
-    tier: Literal["lite", "standard"] = Field("lite", description="Veo 3.1 Lite ($0.05/s) or Standard ($0.40/s)")
-    resolution: Literal["720p", "1080p"] = "720p"
+    clip_seconds: int = Field(8, ge=3, le=15)
+    resolution: Literal["360p", "720p", "1080p"] = "720p"
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
     narration: bool = True
     voice: str = Field("Kore", max_length=40)
@@ -157,7 +155,7 @@ def _cost_gate(confirm: bool, est: Dict[str, Any]) -> None:
 async def estimate_production(request: ProductionRequest) -> Dict[str, Any]:
     """Price a production without any API call."""
     return movie_pipeline.estimate(
-        request.scene_count, request.clip_seconds, request.tier, request.resolution, request.narration, request.music
+        request.scene_count, request.clip_seconds, request.resolution, request.narration, request.music
     )
 
 
@@ -165,7 +163,7 @@ async def estimate_production(request: ProductionRequest) -> Dict[str, Any]:
 async def create_production(request: ProductionRequest, current_user: User = Depends(get_current_user)):
     """Create a production and start planning (and producing, when produce + confirm_cost)."""
     est = movie_pipeline.estimate(
-        request.scene_count, request.clip_seconds, request.tier, request.resolution, request.narration, request.music
+        request.scene_count, request.clip_seconds, request.resolution, request.narration, request.music
     )
     if request.produce:
         _cost_gate(request.confirm_cost, est)

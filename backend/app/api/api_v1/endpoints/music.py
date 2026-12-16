@@ -18,7 +18,7 @@ from app.schemas.music import (
     MusicMood,
     MusicStyle,
 )
-from app.services.gemini_cli import gemini_service
+from app.services import google_media
 from app.services.music_service import music_service
 
 logger = logging.getLogger(__name__)
@@ -92,25 +92,9 @@ async def generate_music(request: MusicGenerationRequest, current_user: User = D
 
     enriched_prompt = ". ".join(prompt_parts)
 
-    try:
-        result = await gemini_service.generate_music(
-            prompt=enriched_prompt,
-            duration=request.duration,
-            style=request.genre,
-            db_session=None,
-            user_id=str(current_user.id),
-        )
-    except Exception as exc:
-        logger.error("Gemini music generation failed: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Music generation failed due to upstream error.",
-        ) from exc
-
-    if result.get("status") != "success":
-        message = result.get("message") or "Music generation failed."
-        logger.error("Gemini returned error for music generation: %s", message)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=message)
+    result = await google_media.generate_music(prompt=enriched_prompt, duration=request.duration, style=request.genre)
+    if result["status"] != "success":
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=result["message"])
 
     music_bytes = result.get("music_data", b"")
     if not music_bytes:

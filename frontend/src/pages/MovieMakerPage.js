@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-// Movie Maker: plan (LLM script + priced estimate) -> review -> produce (Veo clips,
+// Movie Maker: plan (LLM script + priced estimate) -> review -> produce (Gemini Omni clips,
 // TTS narration, Lyria score, ffmpeg) with live progress. Backend:
 // /api/v1/movie/productions* (see backend/app/services/movie_pipeline.py).
 
@@ -46,7 +46,6 @@ const DEFAULTS = {
   style: 'cinematic',
   scene_count: 4,
   clip_seconds: 8,
-  tier: 'lite',
   resolution: '720p',
   aspect_ratio: '16:9',
   narration: true,
@@ -155,7 +154,7 @@ const MovieMakerPage = () => {
     const total = production?.estimate?.total;
     if (
       !window.confirm(
-        `Generate this film with Google Veo, TTS and Lyria for about $${total}? This is billed to your Gemini key.`,
+        `Generate this film with Gemini Omni, TTS and Lyria for about $${total}? This is billed to your Gemini key.`,
       )
     )
       return;
@@ -196,8 +195,8 @@ const MovieMakerPage = () => {
         </div>
         <h1 className="text-3xl md:text-4xl font-bold text-white mb-2">Movie Maker</h1>
         <p className="text-gray-400 max-w-2xl mx-auto">
-          Plan a short film with your text model, review the shot list, then produce it with Veo 3.1 clips, narration
-          and a Lyria score.
+          Plan a short film with your text model, review the shot list, then produce it with Gemini Omni clips,
+          narration and a Lyria score.
         </p>
       </motion.div>
 
@@ -248,30 +247,25 @@ const MovieMakerPage = () => {
           </Field>
           <Field label="Seconds per scene">
             <select className={inputCls} value={form.clip_seconds} onChange={set('clip_seconds')}>
-              {[4, 6, 8].map((s) => (
+              {[4, 6, 8, 10, 15].map((s) => (
                 <option key={s} value={s}>
                   {s}s
                 </option>
               ))}
             </select>
           </Field>
-          <Field label="Veo tier">
-            <select className={inputCls} value={form.tier} onChange={set('tier')}>
-              <option value="lite">Lite ($0.05/s at 720p)</option>
-              <option value="standard">Standard ($0.40/s)</option>
+          <Field label="Resolution">
+            <select className={inputCls} value={form.resolution} onChange={set('resolution')}>
+              <option value="360p">360p draft ($0.023/s)</option>
+              <option value="720p">720p ($0.07/s)</option>
+              <option value="1080p">1080p ($0.104/s)</option>
             </select>
           </Field>
-          <Field label="Resolution / aspect">
-            <div className="flex gap-2">
-              <select className={inputCls} value={form.resolution} onChange={set('resolution')}>
-                <option value="720p">720p</option>
-                <option value="1080p">1080p</option>
-              </select>
-              <select className={inputCls} value={form.aspect_ratio} onChange={set('aspect_ratio')}>
-                <option value="16:9">16:9</option>
-                <option value="9:16">9:16</option>
-              </select>
-            </div>
+          <Field label="Aspect">
+            <select className={inputCls} value={form.aspect_ratio} onChange={set('aspect_ratio')}>
+              <option value="16:9">16:9</option>
+              <option value="9:16">9:16</option>
+            </select>
           </Field>
         </div>
         <div className="flex flex-wrap items-center gap-6 text-sm text-gray-300">
@@ -295,7 +289,7 @@ const MovieMakerPage = () => {
           {estimate && (
             <span className="ml-auto text-gray-400" data-testid="movie-estimate">
               {estimate.film_seconds}s film, est.{' '}
-              <span className="text-green-400 font-semibold">${estimate.total}</span> (Veo ${estimate.veo}
+              <span className="text-green-400 font-semibold">${estimate.total}</span> (clips ${estimate.video}
               {form.music ? `, music $${estimate.music}` : ''})
             </span>
           )}

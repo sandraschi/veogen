@@ -7,14 +7,14 @@ small tool set:
 - list_personas: real chat personas (from persona_chat_service)
 - movie_script: REAL script generation via Gemini (same pipeline as the
   REST endpoint)
-- generate_video / generate_image / generate_music: honest
-  provider_not_wired errors until media providers are wired with a valid
-  key + current model IDs (see config.py GEMINI_*/VEO_*/LYRIA_*/IMAGEN_*)
+- movie_production: the whole film workflow, behind a cost confirmation
+- generate_video / generate_image / generate_music: single paid generations on the Gemini API
 """
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastmcp import FastMCP
+from pydantic import Field
 
 from app.api.api_v1.endpoints.movie import MovieScriptRequest, _parse_scenes, build_script_prompt
 from app.config import settings
@@ -40,6 +40,11 @@ def veogen_status() -> dict:
     veogen_status()
     """
     selection = llm_providers.get_selection()
+    has_key = bool(llm_providers.get_key("google"))
+
+    def media(model: str) -> str:
+        return model if has_key else f"{model} (no Gemini API key configured)"
+
     return {
         "success": True,
         "server": settings.PROJECT_NAME,
@@ -47,10 +52,10 @@ def veogen_status() -> dict:
         "mcp_tools": 7,
         "providers": {
             "chat": f"{selection['provider']} / {selection['model']}",
-            "movie_production": f"wired ({settings.VEO_LITE_MODEL} / {settings.VEO_MODEL}, {settings.LYRIA_MODEL})",
-            "video": "provider_not_wired (single clips; use movie_production)",
-            "image": "provider_not_wired",
-            "music": "provider_not_wired (single tracks; movie_production scores films)",
+            "movie_production": f"{settings.VIDEO_MODEL}, {settings.LYRIA_MODEL}",
+            "video": media(settings.VIDEO_MODEL),
+            "image": media(settings.IMAGEN_MODEL),
+            "music": media(settings.LYRIA_MODEL),
         },
     }
 
@@ -120,7 +125,7 @@ async def movie_script(
             "error_type": "provider_not_wired",
             "suggestions": [
                 "Set GEMINI_API_KEY or GOOGLE_API_KEY in .env",
-                "Verify model IDs in config.py GEMINI_*/VEO_*/LYRIA_*/IMAGEN_* settings",
+                "Verify model IDs in config.py GEMINI_*_MODEL settings",
             ],
         }
     return {"success": True, "script": text, "scenes": [s.model_dump() for s in _parse_scenes(text, max_clips)]}
@@ -137,15 +142,14 @@ async def movie_production(
     concept: Optional[str] = None,
     style: str = "cinematic",
     scene_count: int = 4,
-    clip_seconds: Literal[4, 6, 8] = 8,
-    tier: Literal["lite", "standard"] = "lite",
-    resolution: Literal["720p", "1080p"] = "720p",
+    clip_seconds: Annotated[int, Field(ge=3, le=15)] = 8,
+    resolution: Literal["360p", "720p", "1080p"] = "720p",
     aspect_ratio: Literal["16:9", "9:16"] = "16:9",
     narration: bool = True,
     music: bool = True,
     confirm_cost: bool = False,
 ) -> dict:
-    """Make a short film end to end: LLM script -> Veo 3.1 clips -> TTS narration -> Lyria score -> ffmpeg.
+    """Make a short film end to end: LLM script -> Gemini Omni clips -> TTS narration -> Lyria score -> ffmpeg.
 
     [RATIONALE] One portmanteau for the whole workflow so the paid step stays behind an
     explicit two-step guardrail: plan first (one text call, free media-wise), read the
@@ -162,8 +166,8 @@ async def movie_production(
     - list: recent productions (bounded: newest 50).
     - cancel: needs production_id; stops before the next paid call.
 
-    Costs (Google list prices, 2026-10-13): Veo 3.1 Lite $0.05/s (720p), Standard $0.40/s;
-    Lyria $0.10 per score. Clips are 4, 6 or 8 s with native audio.
+    Costs (Google list prices, 2026-12-16): clips about $0.023/s at 360p, $0.07/s at 720p, $0.104/s at 1080p;
+    Lyria $0.10 per score. Clips are 3-15 s with native audio.
 
     ## Return Format
     {"success": bool, "production": {...} | None, "productions": [...] | None,
@@ -178,7 +182,7 @@ async def movie_production(
         if operation == "estimate":
             return {
                 "success": True,
-                "estimate": movie_pipeline.estimate(scene_count, clip_seconds, tier, resolution, narration, music),
+                "estimate": movie_pipeline.estimate(scene_count, clip_seconds, resolution, narration, music),
             }
         if operation == "list":
             return {"success": True, "productions": movie_pipeline.list_productions()[:50]}
@@ -192,7 +196,6 @@ async def movie_production(
                     "style": style,
                     "scene_count": max(1, min(scene_count, 12)),
                     "clip_seconds": clip_seconds,
-                    "tier": tier,
                     "resolution": resolution,
                     "aspect_ratio": aspect_ratio,
                     "narration": narration,
@@ -226,45 +229,77 @@ async def movie_production(
         return {"success": False, "error": str(exc)}
 
 
-@mcp.tool(annotations=_MUTATING)
-async def generate_video(prompt: str, duration: int = 5, style: str = "cinematic") -> dict:
-    """Generate a video. Not wired in this build - returns an explicit error.
+@mcp.tool(annotations=_PAID)
+async def generate_video(
+    prompt: str,
+    duration: Annotated[int, Field(ge=3, le=15)] = 8,
+    style: str = "cinematic",
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9",
+    resolution: Literal["360p", "720p", "1080p", "4k"] = "720p",
+) -> dict:
+    """Generate one video clip with sound (Gemini Omni). Billed to the Gemini key on every call.
+
+    About $0.023/s at 360p, $0.07/s at 720p, $0.104/s at 1080p, $0.209/s at 4k. Use 360p for drafts and
+    movie_production for anything longer than 15 s. Can take a few minutes.
 
     ## Return Format
-    {"success": bool, "error": str | None, "error_type": str | None}
+    {"success": bool, "file_path": str, "video_url": str, "job_id": str, "duration": int,
+     "estimated_usd": float, "model": str} or {"success": false, "error": str}
 
     ## Examples
-    generate_video(prompt="a robot dancing in a neon garage")
+    generate_video(prompt="a robot dancing in a neon garage", duration=5, resolution="360p")
     """
-    return await gemini_service.generate_video(prompt=prompt, duration=duration, style=style)
+    result = await gemini_service.generate_video(
+        prompt=prompt, duration=duration, style=style, aspect_ratio=aspect_ratio, resolution=resolution
+    )
+    if result["status"] != "success":
+        return {"success": False, "error": result["message"]}
+    keys = ("file_path", "video_url", "job_id", "duration", "estimated_usd", "model")
+    return {"success": True, **{k: result[k] for k in keys}}
 
 
-@mcp.tool(annotations=_MUTATING)
-async def generate_image(prompt: str, style: str = "photorealistic") -> dict:
-    """Generate an image. Not wired in this build - returns an explicit error.
+@mcp.tool(annotations=_PAID)
+async def generate_image(
+    prompt: str,
+    style: str = "photorealistic",
+    aspect_ratio: str = "1:1",
+    image_size: Literal["1K", "2K", "4K"] = "1K",
+) -> dict:
+    """Generate one image (Nano Banana). Billed to the Gemini key: about $0.03 (1K), $0.05 (2K), $0.11 (4K).
 
     ## Return Format
-    {"success": bool, "error": str | None, "error_type": str | None}
+    {"success": bool, "file_path": str, "resolution": str, "model": str} or {"success": false, "error": str}
 
     ## Examples
-    generate_image(prompt="a cyberpunk city at sunset")
+    generate_image(prompt="a cyberpunk city at sunset", aspect_ratio="16:9")
     """
-    return await gemini_service.generate_image(prompt=prompt, style=style)
+    result = await gemini_service.generate_image(
+        prompt=prompt, style=style, aspect_ratio=aspect_ratio, image_size=image_size
+    )
+    if result["status"] != "success":
+        return {"success": False, "error": result["message"]}
+    image = result["images"][0]
+    return {
+        "success": True,
+        "file_path": image["file_path"],
+        "resolution": image["resolution"],
+        "model": result["api_used"],
+    }
 
 
-@mcp.tool(annotations=_MUTATING)
+@mcp.tool(annotations=_PAID)
 async def generate_music(prompt: str, genre: str = "ambient") -> dict:
-    """Generate a music track of at least 45 s with Lyria 4. Needs a paid-tier Gemini API key; $0.10 per call.
+    """Generate a music track of at least 45 s with Lyria. Billed to the Gemini key: $0.10 per call.
 
     ## Return Format
-    {"success": bool, "file_path": str | None, "duration": int | None, "model": str | None, "error": str | None}
+    {"success": bool, "file_path": str, "duration": int, "model": str} or {"success": false, "error": str}
 
     ## Examples
     generate_music(prompt="a calm forest morning", genre="ambient")
     """
     result = await gemini_service.generate_music(prompt=prompt, style=genre)
-    if result.get("status") != "success":
-        return {"success": False, "error": result.get("message")}
+    if result["status"] != "success":
+        return {"success": False, "error": result["message"]}
     return {
         "success": True,
         "file_path": result["file_path"],

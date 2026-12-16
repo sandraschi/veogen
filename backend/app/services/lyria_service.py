@@ -6,10 +6,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from google import genai
-from google.genai import types
-
 from app.config import settings
+from app.services import google_media
 
 logger = logging.getLogger(__name__)
 
@@ -31,14 +29,15 @@ class LyriaProvider:
         if not self.api_key:
             raise ValueError("GOOGLE_API_KEY (or GEMINI_API_KEY) must be provided for Lyria.")
 
-        self.client = genai.Client(
-            api_key=self.api_key,
-            http_options=types.HttpOptions(api_version="v1beta", timeout=300_000),
-        )
+        self.client = google_media.new_client(self.api_key)
         self.model_id = settings.LYRIA_MODEL
 
     async def generate_music(
-        self, prompt: str, duration_seconds: int = LYRIA4_MIN_SECONDS, genre: Optional[str] = None, mood: Optional[str] = None
+        self,
+        prompt: str,
+        duration_seconds: int = LYRIA4_MIN_SECONDS,
+        genre: Optional[str] = None,
+        mood: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Generate a track and save it under OUTPUT_DIR/music. Returns the real file, never a sample."""
         model = self.model_id

@@ -9,9 +9,9 @@ class Settings(BaseSettings):
 
     Industrial v3.1 SOTA Integration:
     - Gemini 3.1 Pro/Flash/TTS
-    - Veo 3.1 (Video)
+    - Gemini Omni 1.2 Flash (Video)
     - Lyria 4 (Music)
-    - Nano Banana 2 (Imagen 3 / Flash Image)
+    - Nano Banana 3 (Image)
     """
 
     model_config = SettingsConfigDict(
@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "VeoGen Industrial"
     VERSION: str = "3.1.0"
     DESCRIPTION: str = (
-        "SOTA 2026 AI Video & Media Generation Platform.\n\nFeaturing Gemini 3.1, Veo 3.1, Lyria 4, and Nano Banana 2."
+        "SOTA 2026 AI Video & Media Generation Platform.\n\nFeaturing Gemini 3.1, Gemini Omni, Lyria 4, and Nano Banana 3."
     )
 
     # Server Configuration (Fleet Standard)
@@ -46,23 +46,21 @@ class Settings(BaseSettings):
     # Model registry - single source of truth for every Google model ID in the app.
     # Verified against https://ai.google.dev/gemini-api/docs/models on 2026-10-13.
     # Shut down there (do not use): gemini-1.5-*, gemini-2.0-flash*, gemini-3-pro-preview,
-    # imagen-4.0-generate. Gemini 2.5 is restricted to existing users.
+    # imagen-4.0-generate, veo-3.1-*-preview. Gemini 2.5 is restricted to existing users.
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_PRO_MODEL: str = "gemini-3.1-pro-preview"  # complex reasoning
     GEMINI_FLASH_MODEL: str = "gemini-3.8-flash"  # default text/chat model (stable)
     GEMINI_FLASH_LITE_MODEL: str = "gemini-3.5-flash-lite"  # cheap, high-volume
     GEMINI_TTS_MODEL: str = "gemini-3.8-flash-tts"
 
-    # Veo 3.1 (video with synchronized audio)
-    VEO_MODEL: str = "veo-3.1-generate-preview"
-    VEO_LITE_MODEL: str = "veo-3.1-lite-generate-preview"
-    VEO_MAX_DURATION: int = 60
+    # Video with synchronized audio, 3-15 s per clip. Replaces Veo 3.1, shut down 2026-10-22.
+    VIDEO_MODEL: str = "gemini-omni-1.2-flash"
 
     # Lyria (music)
     LYRIA_MODEL: str = "lyria-4"  # full songs, about 45 s to 5 min
 
-    # Image generation/editing (Nano Banana 2; Imagen 4 is shut down)
-    IMAGEN_MODEL: str = "gemini-3.1-flash-image"
+    # Image generation/editing (Nano Banana 3; Nano Banana 2 is deprecated, Imagen 4 is shut down)
+    IMAGEN_MODEL: str = "gemini-nano-banana-3"
 
     # File Storage
     UPLOAD_DIR: str = "uploads"

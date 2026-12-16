@@ -19,12 +19,12 @@ def client(monkeypatch):
         return {
             "status": "success",
             "message": "Test image generated",
-            "image_data": b"fake-image-bytes",
-            "api_used": "gemini_cli_mcp",
+            "images": [{"data": b"fake", "mime_type": "image/png", "resolution": "1376x768"}],
+            "api_used": "gemini-nano-banana-3",
         }
 
     monkeypatch.setattr(
-        image_endpoints.gemini_service,
+        image_endpoints.google_media,
         "generate_image",
         fake_generate_image,
     )
@@ -52,12 +52,12 @@ def test_generate_image_success(client):
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["api_used"] == "gemini_cli_mcp"
+    assert payload["api_used"] == "gemini-nano-banana-3"
     assert len(payload["images"]) == 1
     assert payload["images"][0]["url"].startswith("data:image/png;base64,")
     metadata = payload["images"][0]["metadata"]
     assert metadata["prompt"] == "A scenic landscape with mountains"
-    assert metadata["resolution"] == "1344x768"
+    assert metadata["resolution"] == "1376x768"
 
 
 def test_generate_image_propagates_errors(client, monkeypatch):
@@ -65,7 +65,7 @@ def test_generate_image_propagates_errors(client, monkeypatch):
         return {"status": "error", "message": "upstream failure"}
 
     monkeypatch.setattr(
-        image_endpoints.gemini_service,
+        image_endpoints.google_media,
         "generate_image",
         failing_generate_image,
     )
@@ -75,7 +75,6 @@ def test_generate_image_propagates_errors(client, monkeypatch):
         json={"prompt": "Failure case"},
     )
 
-    assert response.status_code == 500
+    assert response.status_code == 502
     detail = response.json()["detail"]
     assert "upstream failure" in detail
-

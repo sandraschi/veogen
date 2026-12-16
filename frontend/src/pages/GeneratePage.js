@@ -5,9 +5,13 @@ import { toast } from 'sonner';
 
 import { authedPost } from '../services/authedPost';
 
-const VeoStudio = () => {
+// Google list prices per second, for the cost hint (see backend google_media.py).
+const PRICE = { '360p': 0.023, '720p': 0.07, '1080p': 0.104, '4k': 0.209 };
+
+const VideoStudio = () => {
   const [prompt, setPrompt] = useState('');
   const [duration, setDuration] = useState(5);
+  const [resolution, setResolution] = useState('720p');
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedVideo, setGeneratedVideo] = useState(null);
   const [aspectRatio, setAspectRatio] = useState('16:9');
@@ -17,14 +21,14 @@ const VeoStudio = () => {
     setIsGenerating(true);
 
     try {
-      // Calling Veo 3.1 API via Fleet Backend
       const data = await authedPost('/api/v1/video/generate', {
         prompt,
         duration,
+        resolution,
         aspect_ratio: aspectRatio,
       });
       setGeneratedVideo(data.video.url);
-      toast.success('Veo 3.1: Video ready');
+      toast.success('Video ready');
     } catch (error) {
       toast.error(`Video generation failed: ${error.message}`);
     } finally {
@@ -37,7 +41,7 @@ const VeoStudio = () => {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-bold premium-gradient">Veo 3.1 Studio</h1>
+          <h1 className="text-4xl font-bold premium-gradient">Gemini Omni Video Studio</h1>
           <p className="text-slate-400 mt-2">Cinematic Industrial Video • SOTA Continuity • High Fidelity</p>
         </div>
         <div className="flex bg-white/5 p-1 rounded-xl border border-white/10">
@@ -80,9 +84,9 @@ const VeoStudio = () => {
                   className="glass-input w-full"
                 >
                   <option value={5}>5 Seconds</option>
+                  <option value={8}>8 Seconds</option>
                   <option value={10}>10 Seconds</option>
-                  <option value={20}>20 Seconds</option>
-                  <option value={60}>60 Seconds (Full)</option>
+                  <option value={15}>15 Seconds (max)</option>
                 </select>
               </div>
               <div className="space-y-2">
@@ -97,9 +101,21 @@ const VeoStudio = () => {
                 >
                   <option value="16:9">Ultra-Wide (16:9)</option>
                   <option value="9:16">Mobile Hub (9:16)</option>
-                  <option value="1:1">Social Hub (1:1)</option>
                 </select>
               </div>
+              <label className="col-span-2 block space-y-2 text-sm font-medium text-slate-300">
+                <span>Resolution</span>
+                <select
+                  value={resolution}
+                  onChange={(e) => setResolution(e.target.value)}
+                  className="glass-input w-full"
+                >
+                  <option value="360p">360p (draft)</option>
+                  <option value="720p">720p</option>
+                  <option value="1080p">1080p</option>
+                  <option value="4k">4K</option>
+                </select>
+              </label>
             </div>
 
             <button
@@ -111,12 +127,12 @@ const VeoStudio = () => {
               {isGenerating ? (
                 <>
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Generating Veo 3.1...</span>
+                  <span>Generating, this can take minutes...</span>
                 </>
               ) : (
                 <>
                   <Play className="w-5 h-5 fill-current" />
-                  <span>Execute Generation</span>
+                  <span>Generate (about ${(duration * PRICE[resolution]).toFixed(2)})</span>
                 </>
               )}
             </button>
@@ -134,7 +150,7 @@ const VeoStudio = () => {
           ) : (
             <div className="text-center space-y-4 opacity-30">
               <Video className="w-16 h-16 mx-auto" />
-              <p className="text-lg">Veo 3.1 Output Preview</p>
+              <p className="text-lg">Video Preview</p>
             </div>
           )}
 
@@ -166,4 +182,4 @@ const VeoStudio = () => {
   );
 };
 
-export default VeoStudio;
+export default VideoStudio;

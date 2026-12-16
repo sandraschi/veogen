@@ -68,6 +68,7 @@ const JobsPage = () => {
     try {
       const response = await fetch(`/api/v1/video/jobs/${jobId}`, {
         method: 'DELETE',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
       });
       if (response.ok) {
         refetch();
@@ -75,6 +76,10 @@ const JobsPage = () => {
     } catch (error) {
       console.error('Failed to delete job:', error);
     }
+  };
+
+  const previewVideo = (jobId) => {
+    window.open(`/api/v1/video/download/${jobId}?inline=true`, '_blank');
   };
 
   const downloadVideo = (jobId) => {
@@ -145,6 +150,7 @@ const JobsPage = () => {
                         </button>
                         <button
                           type="button"
+                          onClick={() => previewVideo(job.job_id)}
                           className="p-2 text-gray-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
                           title="Preview"
                         >
@@ -167,18 +173,21 @@ const JobsPage = () => {
               {job.status === 'processing' && (
                 <div className="mt-4">
                   <div className="flex items-center justify-between text-sm text-gray-400 mb-2">
-                    <span>Progress</span>
-                    <span>{job.progress}%</span>
+                    <span>Generating, this can take minutes</span>
                   </div>
                   <div className="w-full bg-gray-700 rounded-full h-2">
                     <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${job.progress}%` }}
+                      initial={{ opacity: 0.3 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 1, repeat: Number.POSITIVE_INFINITY, repeatType: 'reverse' }}
                       className="bg-gradient-to-r from-purple-500 to-pink-500 h-2 rounded-full"
                     />
                   </div>
                 </div>
               )}
+
+              <p className="text-gray-300 text-sm mt-2">{job.prompt}</p>
+              {job.error && <p className="text-red-400 text-sm mt-2">{job.error}</p>}
 
               {job.completed_at && (
                 <p className="text-gray-400 text-sm mt-2">Completed: {new Date(job.completed_at).toLocaleString()}</p>

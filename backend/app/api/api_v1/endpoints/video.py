@@ -1,31 +1,24 @@
-"""
-Video Generation API Endpoints backed by Gemini CLI Veo calls.
-"""
+"""Video generation API: one clip per request on Gemini Omni, plus the job list behind the Jobs page."""
 
-import base64
-import logging
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_current_user_optional
 from app.database import User
-from app.services.gemini_cli import gemini_service
-from app.services.video_service import video_service
-
-logger = logging.getLogger(__name__)
+from app.services import google_media
 
 router = APIRouter()
 
 
 class VideoGenerationRequest(BaseModel):
-    prompt: str = Field(..., description="Describe the video to generate")
-    duration: int = Field(10, ge=5, le=60, description="Duration in seconds (5-60)")
-    aspect_ratio: str = Field("16:9", description="Desired aspect ratio")
+    prompt: str = Field(..., min_length=1, description="Describe the video to generate")
+    duration: int = Field(8, ge=3, le=15, description="Seconds (3-15). Use Movie Maker for longer films.")
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    resolution: Literal["360p", "720p", "1080p", "4k"] = "720p"
     style: str = Field("cinematic", description="Stylistic direction")
-    temperature: Optional[float] = Field(None, ge=0.0, le=1.0, description="Creativity level hint for prompt")
-    seed: Optional[int] = Field(None, description="Optional seed for reproducibility")
     negative_prompt: Optional[str] = Field(None, description="Elements that must NOT appear in the video")
 
 
@@ -36,128 +29,85 @@ class GeneratedVideo(BaseModel):
 
 class VideoGenerateResponse(BaseModel):
     status: str
+    job_id: str
     video: GeneratedVideo
     message: Optional[str] = None
     api_used: Optional[str] = None
 
 
-class VideoStatusResponse(BaseModel):
-    video_id: str
-    status: str
-    prompt: str
-    duration: int
-    aspect_ratio: str
-    style: str
-    video_url: Optional[str] = None
-    error_message: Optional[str] = None
-    created_at: Optional[str] = None
-    completed_at: Optional[str] = None
+def _job(job_id: str) -> Dict[str, Any]:
+    try:
+        return google_media.load_video_job(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Video not found")
+
+
+def _delete(job_id: str) -> Dict[str, str]:
+    try:
+        google_media.delete_video_job(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Video not found")
+    except google_media.MediaError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"message": "Video deleted successfully"}
 
 
 @router.post("/generate", response_model=VideoGenerateResponse)
 async def generate_video(request: VideoGenerationRequest, current_user: User = Depends(get_current_user)):
-    """Generate a video using Gemini CLI Veo support."""
-    prompt_parts = [request.prompt]
-    prompt_parts.append(f"Style: {request.style}")
-    prompt_parts.append(f"Aspect ratio: {request.aspect_ratio}")
-    if request.temperature is not None:
-        prompt_parts.append(f"Creativity level: {request.temperature:.2f}")
-    if request.negative_prompt:
-        prompt_parts.append(f"Avoid: {request.negative_prompt}")
-    if request.seed is not None:
-        prompt_parts.append(f"Seed value: {request.seed}")
-
-    enriched_prompt = ". ".join(prompt_parts)
-
-    try:
-        result = await gemini_service.generate_video(
-            prompt=enriched_prompt,
-            duration=request.duration,
-            aspect_ratio=request.aspect_ratio,
-            style=request.style,
-            seed=request.seed,
-            temperature=request.temperature or 0.7,
-            db_session=None,
-            user_id=str(current_user.id),
-        )
-    except Exception as exc:
-        logger.error("Gemini video generation failed: %s", exc)
-        raise HTTPException(
-            status_code=502,
-            detail="Video generation failed due to upstream error.",
-        ) from exc
-
-    if result.get("status") != "success":
-        message = result.get("message") or "Video generation failed."
-        logger.error("Gemini returned error for video generation: %s", message)
-        raise HTTPException(status_code=500, detail=message)
-
-    video_bytes = result.get("video_data", b"")
-    if not video_bytes:
-        logger.error("No video data returned from Gemini.")
-        raise HTTPException(
-            status_code=500,
-            detail="Video generation did not return video data.",
-        )
-
-    data_url = "data:video/mp4;base64," + base64.b64encode(video_bytes).decode("ascii")
-
+    """Generate one clip. Answers when it is finished, which can take a few minutes."""
+    result = await google_media.generate_video(**request.model_dump())
+    if result["status"] != "success":
+        raise HTTPException(status_code=502, detail=result["message"])
     metadata = {
         "prompt": request.prompt,
         "style": request.style,
-        "duration": str(request.duration),
+        "duration": str(result["duration"]),
         "aspect_ratio": request.aspect_ratio,
-        "api_used": result.get("api_used"),
+        "resolution": request.resolution,
+        "api_used": result["api_used"],
     }
-
     return VideoGenerateResponse(
         status="success",
-        video=GeneratedVideo(url=data_url, metadata=metadata),
-        message=result.get("message"),
-        api_used=result.get("api_used"),
+        job_id=result["job_id"],
+        video=GeneratedVideo(url=result["video_url"], metadata=metadata),
+        message=result["message"],
+        api_used=result["api_used"],
     )
 
 
-@router.get("/status/{video_id}", response_model=VideoStatusResponse)
-async def get_video_status(video_id: str, current_user: User = Depends(get_current_user)):
-    """Get the status of a video generation"""
-    try:
-        result = await video_service.get_video_status(video_id)
-
-        if not result:
-            raise HTTPException(status_code=404, detail="Video not found")
-
-        return VideoStatusResponse(**result)
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get video status: {str(e)}")
+@router.get("/jobs")
+async def list_jobs(limit: int = 50, current_user: User = Depends(get_current_user_optional)) -> Dict[str, Any]:
+    return {"jobs": google_media.list_video_jobs(limit)}
 
 
-@router.get("/list", response_model=List[VideoStatusResponse])
-async def list_user_videos(limit: int = 50, current_user: User = Depends(get_current_user)):
-    """Get all videos for the current user"""
-    try:
-        videos = await video_service.get_user_videos(current_user.id, limit)
-        return [VideoStatusResponse(**video) for video in videos]
+@router.get("/list")
+async def list_videos(limit: int = 50, current_user: User = Depends(get_current_user)) -> List[Dict[str, Any]]:
+    return google_media.list_video_jobs(limit)
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get user videos: {str(e)}")
+
+@router.get("/status/{video_id}")
+async def get_video_status(video_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
+    return _job(video_id)
+
+
+@router.get("/download/{job_id}")
+async def download_video(job_id: str, inline: bool = False):
+    """The finished file. No login, so it works as a <video> source; job ids are random."""
+    job = _job(job_id)
+    path = google_media.video_path(job_id)
+    if job["status"] != "completed" or not path.is_file():
+        raise HTTPException(status_code=404, detail="No finished video for this job")
+    disposition = "inline" if inline else "attachment"
+    return FileResponse(
+        path, media_type="video/mp4", filename=f"veogen_{job_id[:8]}.mp4", content_disposition_type=disposition
+    )
+
+
+@router.delete("/jobs/{job_id}")
+async def delete_job(job_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, str]:
+    return _delete(job_id)
 
 
 @router.delete("/{video_id}")
-async def delete_video(video_id: str, current_user: User = Depends(get_current_user)):
-    """Delete a video generation"""
-    try:
-        success = await video_service.delete_video(video_id, current_user.id)
-
-        if not success:
-            raise HTTPException(status_code=404, detail="Video not found")
-
-        return {"message": "Video deleted successfully"}
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to delete video: {str(e)}")
+async def delete_video(video_id: str, current_user: User = Depends(get_current_user)) -> Dict[str, str]:
+    return _delete(video_id)

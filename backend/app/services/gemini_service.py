@@ -8,6 +8,7 @@ from google import genai
 from google.genai import types
 
 from app.config import settings
+from app.services import google_media
 
 logger = logging.getLogger(__name__)
 
@@ -108,11 +109,7 @@ class GeminiServiceFacade:
 
     - Chat/text (generate_content/generate_text) delegates to the real
       GeminiProvider.
-    - Media generation (video/image/music) is NOT wired: the v3.1 media
-      stack was never finished (simulated responses, mismatched service
-      interfaces, dead MCP bridge, unverifiable model IDs). It returns an
-      explicit error instead of fake data. Wiring real media calls is
-      follow-up work that needs the user's API key and current model IDs.
+    - Media generation (video/image/music) delegates to google_media.
     """
 
     def __init__(self):
@@ -139,27 +136,15 @@ class GeminiServiceFacade:
     def initialize(self, db_session=None, user_id=None, **kwargs):
         return True
 
-    # --- Media generation (honest stubs until wired) ---
-    @staticmethod
-    def _media_unavailable(kind: str) -> dict:
-        return {
-            "status": "error",
-            "message": (
-                f"{kind} generation is not wired in this build. "
-                "Set a valid Google API key and current model IDs in .env "
-                "(see config.py GEMINI_*/VEO_*/LYRIA_*/IMAGEN_* settings)."
-            ),
-            "error_type": "provider_not_wired",
-        }
-
+    # --- Media generation (real, paid; see google_media.py) ---
     async def generate_video(self, **kwargs) -> dict:
-        return self._media_unavailable("Video")
+        return await google_media.generate_video(**kwargs)
 
     async def generate_image(self, **kwargs) -> dict:
-        return self._media_unavailable("Image")
+        return await google_media.generate_image(**kwargs)
 
     async def generate_music(self, **kwargs) -> dict:
-        return self._media_unavailable("Music")
+        return await google_media.generate_music(**kwargs)
 
 
 gemini_service = GeminiServiceFacade()

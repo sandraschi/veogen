@@ -43,15 +43,21 @@ def _duration(path: str) -> float:
 def tmp_outputs(tmp_path, monkeypatch):
     monkeypatch.setattr(mp.settings, "OUTPUT_DIR", str(tmp_path / "outputs"))
     monkeypatch.setenv("VEOGEN_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setattr(mp, "VEO_POLL_SECONDS", 0)
     return tmp_path
 
 
 def test_estimate_uses_list_prices():
-    e = mp.estimate(4, 8, "lite", "720p", narration=False, music=True)
-    assert e["film_seconds"] == 32 and e["veo"] == 1.6 and e["music"] == 0.1 and e["total"] == 1.7
-    assert mp.estimate(2, 8, "standard", "1080p", False, False)["veo"] == 6.4
-    assert mp.estimate(3, 6, "lite", "720p", False, True)["music"] == 0.1  # flat price, any length
+    e = mp.estimate(4, 8, "720p", narration=False, music=True)
+    assert e["film_seconds"] == 32 and e["video"] == 2.24 and e["music"] == 0.1 and e["total"] == 2.34
+    assert mp.estimate(2, 8, "1080p", False, False)["video"] == 1.66
+    assert mp.estimate(3, 6, "720p", False, True)["music"] == 0.1  # flat price, any length
+
+
+def test_old_veo_plan_is_repriced_before_confirmation():
+    prod = mp.create({"title": "Old", "concept": "planned with Veo Lite", "scene_count": 4, "clip_seconds": 8})
+    prod.update(status="planned", tier="lite", estimate={"veo": 1.6, "total": 1.7})
+    mp.save(prod)
+    assert mp.load(prod["id"])["estimate"]["video"] == 2.24
 
 
 def test_parse_script_accepts_fenced_json_and_rejects_garbage():
@@ -87,29 +93,19 @@ def test_stitch_without_narration_or_music(tmp_path):
 
 
 class FakeClient:
-    """Mimics google.genai.Client for generate_videos / operations / files / interactions."""
+    """Mimics google.genai.Client.interactions: Omni video, TTS and Lyria."""
 
     def __init__(self, tmp_path: Path):
         self.tmp = tmp_path
-        self.calls = {"veo": [], "tts": [], "lyria": []}
-        self.models = SimpleNamespace(generate_videos=self._generate_videos)
-        self.operations = SimpleNamespace(get=self._get)
-        self.files = SimpleNamespace(download=self._download)
+        self.calls = {"video": [], "tts": [], "lyria": []}
         self.interactions = SimpleNamespace(create=self._interaction)
 
-    def _generate_videos(self, model, prompt, config):
-        self.calls["veo"].append((model, prompt, config.duration_seconds))
-        return SimpleNamespace(done=False, n=len(self.calls["veo"]), seconds=config.duration_seconds)
-
-    def _get(self, op):
-        video = SimpleNamespace(video=(op.n, op.seconds))
-        return SimpleNamespace(done=True, error=None, response=SimpleNamespace(generated_videos=[video]), n=op.n)
-
-    def _download(self, file, destination):
-        n, seconds = file
-        _lavfi(Path(destination), seconds, tone=300 + 50 * n)
-
     def _interaction(self, model, input, **kwargs):
+        if "omni" in model:
+            seconds = int(kwargs["response_format"]["duration"].rstrip("s"))
+            self.calls["video"].append((model, input, seconds))
+            clip = _lavfi(self.tmp / f"omni{len(self.calls['video'])}.mp4", seconds, tone=300)
+            return SimpleNamespace(output_video=SimpleNamespace(data=base64.b64encode(clip.read_bytes()).decode()))
         kind = "tts" if "tts" in model else "lyria"
         self.calls[kind].append(model)
         wav = _lavfi(self.tmp / f"{kind}{len(self.calls[kind])}.wav", 1, tone=700, video=False)
@@ -149,7 +145,7 @@ def test_plan_then_produce_end_to_end(tmp_path, monkeypatch):
         await _drain()
         planned = mp.load(prod["id"])
         assert planned["status"] == "planned" and len(planned["scenes"]) == 2
-        assert fake.calls["veo"] == []  # planning never touches paid media
+        assert fake.calls["video"] == []  # planning never touches paid media
         mp.start(prod["id"], produce=True)
         await _drain()
         return mp.load(prod["id"])
@@ -157,8 +153,8 @@ def test_plan_then_produce_end_to_end(tmp_path, monkeypatch):
     done = asyncio.run(scenario())
     assert done["status"] == "completed", done.get("error")
     assert done["progress"] == 100
-    assert [c[0] for c in fake.calls["veo"]] == [mp.settings.VEO_LITE_MODEL] * 2
-    assert all(c[2] == 4 for c in fake.calls["veo"])
+    assert [c[0] for c in fake.calls["video"]] == [mp.settings.VIDEO_MODEL] * 2
+    assert all(c[2] == 4 for c in fake.calls["video"])
     assert fake.calls["tts"] == [mp.settings.GEMINI_TTS_MODEL]  # scene 2 has no narration
     assert fake.calls["lyria"] == [mp.settings.LYRIA_MODEL]  # 8 s film: 45 s score, trimmed
     assert Path(done["video_path"]).is_file() and 7.5 <= _duration(done["video_path"]) <= 8.6
@@ -188,11 +184,11 @@ def test_cancel_stops_before_next_clip(tmp_path, monkeypatch):
     monkeypatch.setattr(llm_providers, "complete_text", fake_complete)
     fake = FakeClient(tmp_path)
 
-    def gen_then_cancel(model, prompt, config):
+    def gen_then_cancel(**kwargs):
         mp._cancelled.add(prod_id[0])
-        return FakeClient._generate_videos(fake, model, prompt, config)
+        return fake._interaction(**kwargs)
 
-    fake.models = SimpleNamespace(generate_videos=gen_then_cancel)
+    fake.interactions = SimpleNamespace(create=gen_then_cancel)
     monkeypatch.setattr(mp, "client_factory", lambda: fake)
     prod_id = []
 
@@ -205,4 +201,4 @@ def test_cancel_stops_before_next_clip(tmp_path, monkeypatch):
 
     prod = asyncio.run(scenario())
     assert prod["status"] == "cancelled"
-    assert len(fake.calls["veo"]) == 1
+    assert len(fake.calls["video"]) == 1

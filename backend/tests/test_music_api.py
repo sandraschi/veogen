@@ -22,11 +22,11 @@ def client(monkeypatch):
             "music_data": b"fake-music-bytes",
             "duration": 30,
             "style": "electronic",
-            "api_used": "gemini_cli_mcp",
+            "api_used": "lyria-4",
         }
 
     monkeypatch.setattr(
-        music_endpoints.gemini_service,
+        music_endpoints.google_media,
         "generate_music",
         fake_generate_music,
     )
@@ -54,7 +54,7 @@ def test_generate_music_success(client):
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["api_used"] == "gemini_cli_mcp"
+    assert payload["api_used"] == "lyria-4"
     track = payload["track"]
     assert track["url"].startswith("data:audio/mpeg;base64,")
     assert track["metadata"]["genre"] == "ambient"
@@ -65,7 +65,7 @@ def test_generate_music_handles_service_errors(client, monkeypatch):
         return {"status": "error", "message": "music model offline"}
 
     monkeypatch.setattr(
-        music_endpoints.gemini_service,
+        music_endpoints.google_media,
         "generate_music",
         failing_generate_music,
     )
@@ -75,7 +75,7 @@ def test_generate_music_handles_service_errors(client, monkeypatch):
         json={"prompt": "Failure case"},
     )
 
-    assert response.status_code == 500
+    assert response.status_code == 502
     detail = response.json()["detail"]
     assert "music model offline" in detail
 
@@ -97,6 +97,6 @@ def test_service_calls_lyria_and_returns_real_bytes(tmp_path, monkeypatch):
 
     monkeypatch.setattr(providers, "get_key", lambda _provider: "test-key")
     monkeypatch.setattr(lyria, "LyriaProvider", FakeProvider)
-    result = asyncio.run(import_module("app.services.gemini_cli").GeminiCLIService.generate_music(None, "x"))
+    result = asyncio.run(import_module("app.services.google_media").generate_music("x"))
     assert result["music_data"] == b"ID3-real"
     assert result["api_used"] == "lyria-4"

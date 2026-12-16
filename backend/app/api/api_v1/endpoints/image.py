@@ -1,10 +1,9 @@
 """
-Image Generation API Endpoints backed by Gemini CLI Imagen calls.
+Image Generation API Endpoints backed by Nano Banana on the Gemini API.
 """
 
-import base64
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -19,7 +18,7 @@ from app.schemas.image import (
     ImageQuality,
     ImageStyle,
 )
-from app.services.gemini_cli import gemini_service
+from app.services import google_media
 from app.services.image_service import image_service
 
 logger = logging.getLogger(__name__)
@@ -27,21 +26,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-ASPECT_RATIO_TO_RESOLUTION: Dict[str, str] = {
-    "1:1": "1024x1024",
-    "16:9": "1344x768",
-    "9:16": "768x1344",
-    "4:3": "1152x896",
-    "3:2": "1216x832",
-}
-
-
 class ImageGenerationRequest(BaseModel):
-    prompt: str = Field(..., description="Image description for Nano Banana Pro")
+    prompt: str = Field(..., description="What to draw, what to change, or OCR hints")
     aspect_ratio: str = Field("1:1", description="Aspect ratio hint (e.g. 1:1, 16:9)")
     style: Optional[str] = Field(None, description="Optional artistic style label")
-    num_images: int = Field(1, ge=1, le=4, description="Number of images to generate")
-    creativity: Optional[float] = Field(None, ge=0.0, le=1.0, description="Creativity level mapped to temperature")
+    image_size: Literal["1K", "2K", "4K"] = "1K"
+    num_images: int = Field(1, ge=1, le=4, description="Number of images; each is billed")
     reference_image: Optional[str] = Field(None, description="Base64 encoded image for editing or OCR")
     mode: Optional[str] = Field("generate", description="Mode: 'generate', 'edit', or 'ocr'")
 
@@ -73,60 +63,34 @@ class ImageStatusResponse(BaseModel):
 
 @router.post("/generate", response_model=ImageGenerateResponse)
 async def generate_image(request: ImageGenerationRequest, current_user: User = Depends(get_current_user)):
-    """Generate, edit, or OCR an image using Nano Banana Pro (Gemini 3 Pro Image)."""
-    resolution = ASPECT_RATIO_TO_RESOLUTION.get(request.aspect_ratio, "1024x1024")
+    """Generate or edit images, or extract the text from one (mode=ocr: text in `message`, no images)."""
+    result = await google_media.generate_image(
+        prompt=request.prompt,
+        style=request.style,
+        aspect_ratio=request.aspect_ratio,
+        image_size=request.image_size,
+        num_images=request.num_images,
+        reference_image=request.reference_image,
+        mode=request.mode or "generate",
+    )
+    if result["status"] != "success":
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=result["message"])
 
-    if request.num_images > 1:
-        logger.info(
-            "Multiple image request (%s) received; returning single image for now.",
-            request.num_images,
+    images = [
+        GeneratedImage(
+            url=google_media.data_url(image["data"], image["mime_type"]),
+            metadata={
+                "prompt": request.prompt,
+                "style": request.style or "default",
+                "aspect_ratio": request.aspect_ratio,
+                "resolution": image["resolution"],
+                "api_used": result["api_used"],
+            },
         )
-
-    try:
-        result = await gemini_service.generate_image(
-            prompt=request.prompt,
-            style=request.style,
-            resolution=resolution,
-            reference_image=request.reference_image,
-            mode=request.mode or "generate",
-            db_session=None,
-            user_id=str(current_user.id),
-        )
-    except Exception as exc:
-        logger.error("Gemini Imagen generation failed: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Image generation failed due to upstream error.",
-        ) from exc
-
-    if result.get("status") != "success":
-        message = result.get("message") or "Image generation failed."
-        logger.error("Gemini Imagen returned error: %s", message)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=message)
-
-    image_bytes = result.get("image_data", b"")
-    if not image_bytes:
-        logger.error("Gemini Imagen returned no image bytes.")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Image generation did not return image data.",
-        )
-
-    data_url = "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
-
-    image_metadata = {
-        "prompt": request.prompt,
-        "style": request.style or "default",
-        "aspect_ratio": request.aspect_ratio,
-        "resolution": resolution,
-        "api_used": result.get("api_used"),
-    }
-
+        for image in result["images"]
+    ]
     return ImageGenerateResponse(
-        status="success",
-        images=[GeneratedImage(url=data_url, metadata=image_metadata)],
-        message=result.get("message"),
-        api_used=result.get("api_used"),
+        status="success", images=images, message=result["message"], api_used=result["api_used"]
     )
 
 

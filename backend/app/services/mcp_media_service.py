@@ -14,6 +14,7 @@ import aiohttp
 from fastmcp import Client
 
 from ..database import UserSettings, get_db
+from . import google_media
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +34,6 @@ class MCPMediaService:
 
         # MCP server configurations
         self.mcp_servers = {
-            "veo": {"binary": "mcp-veo-go", "tools": ["veo_t2v", "veo_i2v"], "port": 8081},
-            "imagen": {"binary": "mcp-imagen-go", "tools": ["imagen_t2i"], "port": 8082},
-            "lyria": {"binary": "mcp-lyria-go", "tools": ["lyria_generate_music"], "port": 8083},
             "chirp": {"binary": "mcp-chirp3-go", "tools": ["chirp_tts", "list_chirp_voices"], "port": 8084},
             "avtool": {
                 "binary": "mcp-avtool-go",
@@ -197,7 +195,10 @@ class MCPMediaService:
             # /mcp endpoint and forwards tools/call progress notifications.
             async with Client(f"http://localhost:{port}/mcp") as client:
                 result = await client.call_tool(
-                    tool_name, params, progress_handler=_on_progress, timeout=600  # 10 minutes for media generation
+                    tool_name,
+                    params,
+                    progress_handler=_on_progress,
+                    timeout=600,  # 10 minutes for media generation
                 )
                 return result.structured_content or {}
 
@@ -236,7 +237,7 @@ class MCPMediaService:
         user_id: Optional[int] = None,
         progress_callback: Optional[Callable] = None,
     ) -> Dict[str, Any]:
-        """Generate video using Veo via MCP with progress tracking"""
+        """Generate video (google_media) with progress tracking"""
         job_id = str(uuid.uuid4())
 
         try:
@@ -252,12 +253,11 @@ class MCPMediaService:
 
             params = {"prompt": prompt, "duration": duration, "aspect_ratio": aspect_ratio}
 
-            result = await self._call_mcp_tool_with_progress("veo", "veo_t2v", params, job_id, user_id)
-
-            # Extract video URL from result
-            video_url = result.get("video_url")
-            if not video_url:
-                raise Exception("No video URL returned from Veo")
+            result = await google_media.generate_video(**params)
+            if result["status"] != "success":
+                raise google_media.MediaError(result["message"])
+            video_url = result["video_url"]
+            duration = result["duration"]
 
             # Update job as completed
             job_info.update(
@@ -292,7 +292,7 @@ class MCPMediaService:
         user_id: Optional[int] = None,
         progress_callback: Optional[Callable] = None,
     ) -> Dict[str, Any]:
-        """Generate image using Imagen via MCP with progress tracking"""
+        """Generate image (google_media) with progress tracking"""
         job_id = str(uuid.uuid4())
 
         try:
@@ -308,12 +308,10 @@ class MCPMediaService:
 
             params = {"prompt": prompt, "aspect_ratio": aspect_ratio, "num_images": num_images}
 
-            result = await self._call_mcp_tool_with_progress("imagen", "imagen_t2i", params, job_id, user_id)
-
-            # Extract image URLs from result
-            image_urls = result.get("image_urls", [])
-            if not image_urls:
-                raise Exception("No image URLs returned from Imagen")
+            result = await google_media.generate_image(**params)
+            if result["status"] != "success":
+                raise google_media.MediaError(result["message"])
+            image_urls = [google_media.data_url(i["data"], i["mime_type"]) for i in result["images"]]
 
             # Update job as completed
             job_info.update(
@@ -347,7 +345,7 @@ class MCPMediaService:
         user_id: Optional[int] = None,
         progress_callback: Optional[Callable] = None,
     ) -> Dict[str, Any]:
-        """Generate music using Lyria via MCP with progress tracking"""
+        """Generate music (google_media) with progress tracking"""
         job_id = str(uuid.uuid4())
 
         try:
@@ -363,12 +361,11 @@ class MCPMediaService:
 
             params = {"prompt": prompt, "duration": duration}
 
-            result = await self._call_mcp_tool_with_progress("lyria", "lyria_generate_music", params, job_id, user_id)
-
-            # Extract music URL from result
-            music_url = result.get("music_url")
-            if not music_url:
-                raise Exception("No music URL returned from Lyria")
+            result = await google_media.generate_music(**params)
+            if result["status"] != "success":
+                raise google_media.MediaError(result["message"])
+            music_url = google_media.data_url(result["music_data"], "audio/mpeg")
+            duration = result["duration"]
 
             # Update job as completed
             job_info.update(

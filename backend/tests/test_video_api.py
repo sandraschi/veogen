@@ -19,15 +19,14 @@ def client(monkeypatch):
         return {
             "status": "success",
             "message": "Test video generated",
-            "video_data": b"fake-video-bytes",
-            "duration": 8,
-            "aspect_ratio": "16:9",
-            "style": "cinematic",
-            "api_used": "gemini_cli_mcp",
+            "job_id": "0" * 32,
+            "video_url": "/api/v1/video/download/x?inline=true",
+            "duration": 12,
+            "api_used": "gemini-omni-1.2-flash",
         }
 
     monkeypatch.setattr(
-        video_endpoints.gemini_service,
+        video_endpoints.google_media,
         "generate_video",
         fake_generate_video,
     )
@@ -54,18 +53,18 @@ def test_generate_video_success(client):
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "success"
-    assert payload["api_used"] == "gemini_cli_mcp"
+    assert payload["api_used"] == "gemini-omni-1.2-flash"
     video = payload["video"]
-    assert video["url"].startswith("data:video/mp4;base64,")
+    assert video["url"].startswith("/api/v1/video/download/")
     assert video["metadata"]["style"] == "cinematic"
 
 
 def test_generate_video_handles_errors(client, monkeypatch):
     async def failing_generate_video(*_, **__):
-        return {"status": "error", "message": "veo model unavailable"}
+        return {"status": "error", "message": "video model unavailable"}
 
     monkeypatch.setattr(
-        video_endpoints.gemini_service,
+        video_endpoints.google_media,
         "generate_video",
         failing_generate_video,
     )
@@ -75,7 +74,6 @@ def test_generate_video_handles_errors(client, monkeypatch):
         json={"prompt": "Failure case"},
     )
 
-    assert response.status_code == 500
+    assert response.status_code == 502
     detail = response.json()["detail"]
-    assert "veo model unavailable" in detail
-
+    assert "video model unavailable" in detail
