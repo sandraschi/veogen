@@ -8,18 +8,22 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_current_user, get_current_user_optional
 from app.database import User
-from app.services import google_media
+from app.services import bfl_media, google_media
 
 router = APIRouter()
 
 
 class VideoGenerationRequest(BaseModel):
     prompt: str = Field(..., min_length=1, description="Describe the video to generate")
-    duration: int = Field(8, ge=3, le=15, description="Seconds (3-15). Use Movie Maker for longer films.")
-    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
-    resolution: Literal["360p", "720p", "1080p", "4k"] = "720p"
+    duration: int = Field(8, ge=3, le=20, description="Seconds (3-15 on Google, 5-20 on BFL).")
+    aspect_ratio: str = Field("16:9", description="Google: 16:9 or 9:16. BFL: also 1:1, 21:9, 2:1, 4:3, 3:4, 9:21, auto.")
+    resolution: str = Field("720p", description="Google: 360p/720p/1080p/4k. BFL: hd/fhd/qhd/uhd.")
     style: str = Field("cinematic", description="Stylistic direction")
     negative_prompt: Optional[str] = Field(None, description="Elements that must NOT appear in the video")
+    provider: Literal["google", "bfl"] = Field("google", description="Video model provider")
+    mode: Literal["quality", "fast"] = Field("quality", description="BFL only: quality or fast")
+    references: Optional[List[str]] = Field(None, description="BFL only: up to 8 image/video/audio URLs")
+    start_frame: Optional[str] = Field(None, description="BFL only: opening image URL or base64")
 
 
 class GeneratedVideo(BaseModel):
@@ -55,7 +59,12 @@ def _delete(job_id: str) -> Dict[str, str]:
 @router.post("/generate", response_model=VideoGenerateResponse)
 async def generate_video(request: VideoGenerationRequest, current_user: User = Depends(get_current_user)):
     """Generate one clip. Answers when it is finished, which can take a few minutes."""
-    result = await google_media.generate_video(**request.model_dump())
+    if request.provider == "bfl":
+        result = await bfl_media.generate_video(**request.model_dump(exclude={"provider"}))
+    else:
+        result = await google_media.generate_video(
+            **request.model_dump(exclude={"provider", "mode", "references", "start_frame"})
+        )
     if result["status"] != "success":
         raise HTTPException(status_code=502, detail=result["message"])
     metadata = {

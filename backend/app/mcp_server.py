@@ -41,6 +41,9 @@ def veogen_status() -> dict:
     """
     selection = llm_providers.get_selection()
     has_key = bool(llm_providers.get_key("google"))
+    from app.services import bfl_media
+
+    bfl_configured = bfl_media.configured()
 
     def media(model: str) -> str:
         return model if has_key else f"{model} (no Gemini API key configured)"
@@ -54,6 +57,7 @@ def veogen_status() -> dict:
             "chat": f"{selection['provider']} / {selection['model']}",
             "movie_production": f"{settings.VIDEO_MODEL}, {settings.LYRIA_MODEL}",
             "video": media(settings.VIDEO_MODEL),
+            "video_bfl": settings.BFL_VIDEO_MODEL if bfl_configured else f"{settings.BFL_VIDEO_MODEL} (no BFL API key)",
             "image": media(settings.IMAGEN_MODEL),
             "music": media(settings.LYRIA_MODEL),
         },
@@ -232,15 +236,25 @@ async def movie_production(
 @mcp.tool(annotations=_PAID)
 async def generate_video(
     prompt: str,
-    duration: Annotated[int, Field(ge=3, le=15)] = 8,
+    duration: Annotated[int, Field(ge=3, le=20)] = 8,
     style: str = "cinematic",
-    aspect_ratio: Literal["16:9", "9:16"] = "16:9",
-    resolution: Literal["360p", "720p", "1080p", "4k"] = "720p",
+    aspect_ratio: str = "16:9",
+    resolution: str = "720p",
+    provider: Literal["google", "bfl"] = "google",
+    mode: Literal["quality", "fast"] = "quality",
+    references: Optional[list[str]] = None,
+    start_frame: Optional[str] = None,
 ) -> dict:
-    """Generate one video clip with sound (Gemini Omni). Billed to the Gemini key on every call.
+    """Generate one video clip with sound. Billed to the provider key on every call.
 
-    About $0.023/s at 360p, $0.07/s at 720p, $0.104/s at 1080p, $0.209/s at 4k. Use 360p for drafts and
-    movie_production for anything longer than 15 s. Can take a few minutes.
+    provider="google" (default) - Gemini Omni: 3-15 s, aspect_ratio 16:9 or 9:16, resolution
+    360p/720p/1080p/4k. About $0.023/s at 360p, $0.07/s at 720p, $0.104/s at 1080p, $0.209/s at 4k.
+    Use 360p for drafts and movie_production for anything longer than 15 s.
+    provider="bfl" - FLUX 3.1 Video (BFL_API_KEY): 5-20 s, aspect_ratio 16:9, 9:16, 1:1, 21:9,
+    2:1, 4:3, 3:4, 9:21 or auto, resolution hd/fhd/qhd/uhd, mode quality or fast. About $0.12/s
+    (hd) to $0.22/s (fhd) text-to-video, $0.13/s to $0.23/s with references; 50% off to 2026-12-23.
+    references: up to 8 image/video/audio URLs; start_frame: one opening image, not with
+    references. Always with synchronized audio. Can take a few minutes.
 
     ## Return Format
     {"success": bool, "file_path": str, "video_url": str, "job_id": str, "duration": int,
@@ -248,10 +262,26 @@ async def generate_video(
 
     ## Examples
     generate_video(prompt="a robot dancing in a neon garage", duration=5, resolution="360p")
+    generate_video(prompt="the fox from image 1 on the pier from image 2", provider="bfl", duration=6,
+                   resolution="hd", references=["https://x/fox.png", "https://x/pier.png"])
     """
-    result = await gemini_service.generate_video(
-        prompt=prompt, duration=duration, style=style, aspect_ratio=aspect_ratio, resolution=resolution
-    )
+    if provider == "bfl":
+        from app.services import bfl_media
+
+        result = await bfl_media.generate_video(
+            prompt=prompt,
+            duration=duration,
+            aspect_ratio=aspect_ratio,
+            resolution=resolution,
+            mode=mode,
+            style=style,
+            references=references,
+            start_frame=start_frame,
+        )
+    else:
+        result = await gemini_service.generate_video(
+            prompt=prompt, duration=duration, style=style, aspect_ratio=aspect_ratio, resolution=resolution
+        )
     if result["status"] != "success":
         return {"success": False, "error": result["message"]}
     keys = ("file_path", "video_url", "job_id", "duration", "estimated_usd", "model")

@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- FLUX 3.1 Video (Black Forest Labs) as an optional second video provider: `app/services/bfl_media.py`,
+  `provider="bfl"` on the MCP `generate_video` tool and on `POST /api/v1/video/generate`. 5-20 s clips
+  with synchronized audio, `hd`/`fhd`/`qhd`/`uhd`, `quality`/`fast` modes, up to 8 image/video/audio
+  `references`, or a `start_frame`. Needs `BFL_API_KEY`. Jobs use the same store as Google clips, so
+  the Jobs page lists and plays them. Google stays the default provider.
+
 ## [Unreleased] - 2026-12-16
 
 ### Added

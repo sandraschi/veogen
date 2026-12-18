@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     # Video with synchronized audio, 3-15 s per clip. Replaces Veo 3.1, shut down 2026-10-22.
     VIDEO_MODEL: str = "gemini-omni-1.2-flash"
 
+    # FLUX 3.1 Video (Black Forest Labs) - optional second video provider, used when
+    # generate_video is called with provider="bfl". 5-20 s per clip, always with audio.
+    # Docs checked 2026-12-18: docs.bfl.ai/flux_3_1/flux31_video_overview.
+    BFL_API_KEY: Optional[str] = None
+    BFL_API_URL: str = "https://api.bfl.ai/v1"
+    BFL_VIDEO_MODEL: str = "flux-3.1-video"
+
     # Lyria (music)
     LYRIA_MODEL: str = "lyria-4"  # full songs, about 45 s to 5 min
 
